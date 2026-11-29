@@ -1481,8 +1481,11 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
   - Y8960 への影響: `Y8960Cartridge.cc` が 61 行変わる。SCC・OPLL・OPL2・SSG を `Output::STEREO` で作り、パンの係数を中心からの相対
     （中心 {1, 1}、左端 {√2, 0}）にし、OPLL と OPL2 のパンをリズム音と一度に設定する。`5b3141ee2` の説明では「前と同じに鳴る」
     （float の丸めの差で、16 ビットの録音で 1 以内）。**未検証**: 説明文と差分を読んだだけで、組んで鳴らしていない
-  - 1 チャンネルずつの録音から、ステレオの形が無くなる（`17f568825`）。こちらの試験は `record start -audioonly` で全体を録り、
-    1 チャンネルずつは録っていない（**確認済み**: `doc/fork` の Tcl を検索した）ので、効かない
+  - 1 チャンネルずつの録音から、ステレオの形が無くなる（`17f568825`）。`runall.sh` の試験は `record start -audioonly` で全体を録り、
+    効かない。1 チャンネルずつ録る fork の panpot の試験 4 本（`tests/*-panpot.tcl`、`_ch<n>_record` の設定で録る）は、ステレオの
+    チャンネルの録音に頼るので、`runall.sh` が前から外している（**確認済み**: `runall.sh` の頭のコメントと、走らせる試験の一覧）。
+    **訂正（同日）**: 最初は `record_channels` と `recordChannel` だけで検索し、`_ch<n>_record` を見落として「fork の試験は 1 チャンネル
+    ずつは録っていない」と書き、ユーザーにもそう報告した。`runall.sh` を読んで気づいた。結論（回帰に効かない）は変わらない
   - ほか: ImGui（フォント、窓を前に出す）13 本、キーボード（`msx_key_position`、CODE/KANA の押し方、キーの間隔）4 本、diskmanipulator と
     dir-as-disk 3 本、カセットの autorun 2 本、Namco の ROM（ricbit）、MoonSound の再生中の書き込み（ricbit、`YMF278.cc`）、
     Visual C++ の Developer 構成の SDL（このフォークは Release で組むので効かない）、unittest の CXXFLAGS（Makefile の側）、マージ 2 本
