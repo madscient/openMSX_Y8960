@@ -20,8 +20,9 @@
 # - closed_note は閉じたポートで鳴らそうとして無音になること、mmio_note は
 #   ポートを閉じたまま 7FFBh/7FFCh で鳴ること、io_note は 7FFBh/7FFCh で
 #   キーオフしたあと 7Eh/7Fh でキーオンして鳴ること
-# - left_only は OPM 自身の RL ビットで左だけにする。ステレオのデバイスとして
-#   繋がっていなければ右にも出る
+# - left_only は OPM 自身の RL ビットで左だけにし、最終ミックスを録る。ステレオの
+#   デバイスとして繋がっていなければ右にも出る。チャンネルの録音は左右に分ける前の
+#   信号（モノラル）なので、左右は最終ミックスでしか見えない
 # - mix_* は最終ミックスを録る。7FFDh が 64 で半分、0 で無音。他の音源の音量
 #   (7FF7h-7FFAh) を 0 にしても OPM は変わらない
 
@@ -160,7 +161,7 @@ proc next {} {
 		1 { voice io 3 ; key_on io ; rec_dev closed_note }
 		2 { voice mm 3 ; key_on mm ; rec_dev mmio_note }
 		3 { key_off mm ; mem_write 0x7FFF 0x04 ; after time 0.1 { key_on io ; rec_dev io_note } }
-		4 { io 0x20 [expr {(1 << 6) | 0x07}] ; rec_dev left_only }
+		4 { io 0x20 [expr {(1 << 6) | 0x07}] ; rec_mix left_only }
 		5 { io 0x20 [expr {(3 << 6) | 0x07}] ; rec_mix mix_full }
 		6 { mem_write 0x7FFD 64 ; rec_mix mix_half }
 		7 { mem_write 0x7FFD 0 ; rec_mix mix_mute }
