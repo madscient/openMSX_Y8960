@@ -1466,6 +1466,30 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 
 ## 8. 実行経緯
 
+### 2026-11-30 (66) — `main` に無い upstream の 40 本を調べた。衝突は無く、Y8960 に効くのは SoundDevice の作り替え
+
+ユーザーの言葉（言葉どおり）:「上流のコミットに何が入ってるか調べて」
+
+- 対象は、`main`（`0676d766e`）に無い `upstream/master`（`bda8b0520`、2026-11-28）の 40 本（**確認済み**: `git rev-list --count`）
+- マージは衝突しない（**確認済み**: `git merge-tree --write-tree main upstream/master` が 0 で終わる）。分岐点 `fcf77ffcf` から `main` が
+  変えたのは `README` と `.gitattributes`（ほかは `doc/fork/` と `CLAUDE.md`）だけで、40 本はどちらにも触れない
+- 中身。コミットの説明文と変えたファイルの一覧から読み、コードは Y8960 の分だけ読んだ
+  - SoundDevice の作り替え（Wouter、12 本）: チャンネルはすべてモノラルで作り、左右は係数で決める形になった。YM2151・YMF262・YM2608・
+    YMF278・レーザーディスクを書き直し、コンストラクタの `bool stereo` を `Output::MONO` / `STEREO` に替え、ステレオのチャンネルと
+    `postSetBalance()` を外した。チャンネルごとのバランスを持つ機器は 3dB 小さくなる（`5b3141ee2`。機種定義に `<balance channel>` を持つ
+    PSG、Checkmark FM Stereo PAK、Yamanooto の SCC）
+  - Y8960 への影響: `Y8960Cartridge.cc` が 61 行変わる。SCC・OPLL・OPL2・SSG を `Output::STEREO` で作り、パンの係数を中心からの相対
+    （中心 {1, 1}、左端 {√2, 0}）にし、OPLL と OPL2 のパンをリズム音と一度に設定する。`5b3141ee2` の説明では「前と同じに鳴る」
+    （float の丸めの差で、16 ビットの録音で 1 以内）。**未検証**: 説明文と差分を読んだだけで、組んで鳴らしていない
+  - 1 チャンネルずつの録音から、ステレオの形が無くなる（`17f568825`）。こちらの試験は `record start -audioonly` で全体を録り、
+    1 チャンネルずつは録っていない（**確認済み**: `doc/fork` の Tcl を検索した）ので、効かない
+  - ほか: ImGui（フォント、窓を前に出す）13 本、キーボード（`msx_key_position`、CODE/KANA の押し方、キーの間隔）4 本、diskmanipulator と
+    dir-as-disk 3 本、カセットの autorun 2 本、Namco の ROM（ricbit）、MoonSound の再生中の書き込み（ricbit、`YMF278.cc`）、
+    Visual C++ の Developer 構成の SDL（このフォークは Release で組むので効かない）、unittest の CXXFLAGS（Makefile の側）、マージ 2 本
+- 取り込むときの確かめ方の見込み: (64) と同じく、組んで `runall.sh` を前後の exe で回す。`cmpout.py` はバイトで比べるので、Y8960 の
+  録音は丸めの差で「違う」と出る見込み（**推測**: `5b3141ee2` の説明文から）。そのときは、標本ごとの差の最大を数える比べ方が要る
+- 取り込むかはユーザーに聞く
+
 ### 2026-11-30 (65) — FitomHwIF の `dev/hwtest` が FMEngineTest に移り、`README.md` と `level/rhythm-ws/` の 11 か所の参照が切れた。`level/` は移さない
 
 - FMEngineTest のセッションからの知らせ（同日）。向こうが引いたユーザーの言葉（言葉どおり）:「push して、openMSX_Y8960 のクロコにも知らせて」
