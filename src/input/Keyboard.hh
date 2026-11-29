@@ -2,6 +2,7 @@
 #define KEYBOARD_HH
 
 #include "KeyboardSettings.hh"
+#include "KeyboardInfo.hh"
 #include "MSXEventListener.hh"
 #include "StateChangeListener.hh"
 #include "UnicodeKeymap.hh"
@@ -174,6 +175,13 @@ private:
 		[[nodiscard]] std::string help(std::span<const TclObject> tokens) const override;
 	} keyMatrixDownCmd;
 
+	struct KeyPositionCmd final : Command {
+		KeyPositionCmd(CommandController& commandController);
+		void execute(std::span<const TclObject> tokens, TclObject& result) override;
+		[[nodiscard]] std::string help(std::span<const TclObject> tokens) const override;
+		void tabCompletion(std::vector<std::string>& tokens) const override;
+	} keyPositionCmd;
+
 	class KeyInserter final : public RecordedCommand, public Schedulable {
 	public:
 		KeyInserter(CommandController& commandController,
@@ -273,6 +281,8 @@ private:
 	private:
 		// Schedulable
 		void executeUntil(EmuTime time) override;
+
+		void processFront(EmuTime time, bool late);
 	private:
 		std::deque<Event> eventQueue;
 		Interpreter& interp;
@@ -286,6 +296,7 @@ private:
 	} keybDebuggable;
 
 	UnicodeKeymap unicodeKeymap;
+	KeyboardInfo keyboardInfo;
 	const Matrix matrixType;
 
 	// Remembers the last unicode for a key-press-scancode. To be used later
@@ -330,6 +341,11 @@ private:
 	  * the emulated machine.
 	  */
 	uint8_t locksOn = 0;
+	/** In CHARACTER mode a press of the CODE/KANA lock key is a short
+	  * tap on the MSX, see processCodeKanaChange(). True from the press
+	  * until its release is scheduled, see MsxKeyEventQueue::executeUntil().
+	  */
+	bool codeKanaTemporarilyPressed = false;
 
 	/*  Countermeasure for missing Release events on Japanese keyboard s*/
 	enum class HostKeyMap : uint8_t { UNKNOWN, EN, JP };

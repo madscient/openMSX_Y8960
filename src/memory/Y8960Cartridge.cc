@@ -108,21 +108,27 @@ static constexpr std::array<float, 5> BLOCK_LEVEL = {
 	1.0f,                // OPM
 };
 
+// The clock of the two SSGs (the default of AY8910).
+static constexpr float SSG_CLOCK = 3579545.0f / 2.0f;
+
 struct PanGain { float left, right; };
 
 // The pan registers: 1 is hard left, 128 the centre, 255 hard right, and 0
 // is hard left like 1. The specification only gives those points; in between
 // this is constant power, so the centre is 3dB down on both sides.
+// The result are channel factors for SoundDevice::setChannelFactors(). Those
+// are relative to the centre: {1, 1} for the centre (which SoundDevice plays
+// 3dB down on both sides), {sqrt(2), 0} for hard left.
 [[nodiscard]] static PanGain panGain(uint8_t pan)
 {
 	if (pan == 128) {
 		// exactly symmetric, rather than cos() and sin() a rounding apart
-		constexpr float c = std::numbers::sqrt2_v<float> / 2.0f;
-		return {.left = c, .right = c};
+		return {.left = 1.0f, .right = 1.0f};
 	}
 	if (pan == 0) pan = 1;
 	float t = float(pan - 1) / 254.0f * (std::numbers::pi_v<float> / 2.0f);
-	return {.left = std::cos(t), .right = std::sin(t)};
+	return {.left  = SoundDevice::FULL_OUTPUT * std::cos(t),
+	        .right = SoundDevice::FULL_OUTPUT * std::sin(t)};
 }
 
 // The volume registers: 0 mutes, 1-127 is linear in steps of 1/128, and any
@@ -135,20 +141,22 @@ struct PanGain { float left, right; };
 Y8960Cartridge::Y8960Cartridge(const DeviceConfig& config, Rom&& rom_)
 	: Rom8kBBlocks(config, std::move(rom_))
 	, MSXSwitchedDevice(getMotherBoard(), SYSTEM_CONTROLLER_ID)
-	, scc(getName() + " SCC", config, getCurrentTime(), SCC::Mode::Real)
-	, opll(getName() + " OPLL", config, YM2413::Type::Y8960)
-	, opl2(getName() + " OPL2", config, 256 * 1024, getCurrentTime(), noPeriphery, Y8950::Type::Y8960)
-	, ssg{AY8910(getName() + " SSG 0", DummyAY8910Periphery::instance(), config, getCurrentTime(), AY8910::Type::YM2149),
-	      AY8910(getName() + " SSG 1", DummyAY8910Periphery::instance(), config, getCurrentTime(), AY8910::Type::YM2149)}
+	// These devices have stereo output: the digital mixer of the Y8960 has
+	// a pan (and for the SSGs also a volume) register per channel, see
+	// applyPan().
+	, scc(getName() + " SCC", config, getCurrentTime(), SCC::Mode::Real, SoundDevice::Output::STEREO)
+	, opll(getName() + " OPLL", config, YM2413::Type::Y8960, SoundDevice::Output::STEREO)
+	, opl2(getName() + " OPL2", config, 256 * 1024, getCurrentTime(), noPeriphery, Y8950::Type::Y8960,
+	       SoundDevice::Output::STEREO)
+	, ssg{AY8910(getName() + " SSG 0", DummyAY8910Periphery::instance(), config, getCurrentTime(), AY8910::Type::YM2149,
+	             SSG_CLOCK, SoundDevice::Output::STEREO),
+	      AY8910(getName() + " SSG 1", DummyAY8910Periphery::instance(), config, getCurrentTime(), AY8910::Type::YM2149,
+	             SSG_CLOCK, SoundDevice::Output::STEREO)}
 	, opm(getName() + " OPM", "Y8960 OPM", config, getCurrentTime(), YM2151::Variant::YM2151)
 	, timer(getMotherBoard(), getName() + " MSX-TIMER")
 	, mixerDebuggable(getMotherBoard(), getName())
 	, ram(config, getName() + " RAM", "Y8960 RAM", RAM_BANKS * 0x2000)
 {
-	scc.enableSetChannelFactors();
-	opll.enableSetChannelFactors();
-	opl2.enableSetChannelFactors();
-	for (auto& s : ssg) s.enableSetChannelFactors();
 	powerUp(getCurrentTime());
 }
 
@@ -570,22 +578,27 @@ void Y8960Cartridge::applyPan(unsigned reg, EmuTime time)
 		return;
 	}
 	auto [left, right] = panGain(mixer[reg]);
-	if ((OPLL_PAN <= reg) && (reg < OPLL_PAN + 9)) {
-		auto ch = reg - OPLL_PAN;
-		opll.setChannelFactors(ch, left, right, time);
-		for (auto i : xrange(unsigned(OPLL_RHYTHM_CHANNEL.size()))) {
-			if (OPLL_RHYTHM_CHANNEL[i] == ch) {
-				opll.setChannelFactors(9 + i, left, right, time);
+	// A pan register of the OPLL or OPL2 is for a melody channel and for
+	// the rhythm sounds that are played on that channel: set them all at
+	// once. 'ch' is the melody channel (if any), the rhythm sounds follow
+	// the 9 melody channels.
+	auto setWithRhythm = [&](SoundDevice& device, unsigned ch, bool melody,
+	                         std::span<const uint8_t> rhythmChannel) {
+		std::array<SoundDevice::ChannelFactors, 1 + 6> factors;
+		size_t num = 0;
+		if (melody) factors[num++] = {.channel = ch, .left = left, .right = right};
+		for (auto i : xrange(unsigned(rhythmChannel.size()))) {
+			if (rhythmChannel[i] == ch) {
+				factors[num++] = {.channel = 9 + i, .left = left, .right = right};
 			}
 		}
+		device.setChannelFactors(std::span{factors}.first(num), time);
+	};
+	if ((OPLL_PAN <= reg) && (reg < OPLL_PAN + 9)) {
+		setWithRhythm(opll, reg - OPLL_PAN, true, OPLL_RHYTHM_CHANNEL);
 	} else if ((OPL2_PAN <= reg) && (reg < OPL2_PAN + 10)) {
 		auto ch = reg - OPL2_PAN;
-		if (ch < 9) opl2.setChannelFactors(ch, left, right, time);
-		for (auto i : xrange(unsigned(OPL2_RHYTHM_CHANNEL.size()))) {
-			if (OPL2_RHYTHM_CHANNEL[i] == ch) {
-				opl2.setChannelFactors(9 + i, left, right, time);
-			}
-		}
+		setWithRhythm(opl2, ch, ch < 9, OPL2_RHYTHM_CHANNEL);
 	} else if ((SCC_PAN <= reg) && (reg < SCC_PAN + 5)) {
 		scc.setChannelFactors(reg - SCC_PAN, left, right, time);
 	}

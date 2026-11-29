@@ -80,7 +80,7 @@ CassettePlayer::CassettePlayer(HardwareConfig& hwConf)
 	: ResampledSoundDevice(
 		hwConf.getMotherBoard(), getCassettePlayerName(),
 		static_string_view{static_string_view::lifetime_ok_tag{}, DESCRIPTION},
-		1, DUMMY_INPUT_RATE, false)
+		1, DUMMY_INPUT_RATE, Output::MONO)
 	, syncEndOfTape(hwConf.getMotherBoard().getScheduler())
 	, syncAudioEmu (hwConf.getMotherBoard().getScheduler())
 	, motherBoard(hwConf.getMotherBoard())
@@ -132,13 +132,13 @@ void CassettePlayer::getMediaInfo(TclObject& result)
 void CassettePlayer::setMedia(const TclObject& info, EmuTime time)
 {
 	// This restores the tape. It does not restore the position in the tape
-	// or the state of the cassetteplayer.
+	// or the state of the cassetteplayer, and it does not autorun the tape.
 	auto target = info.getOptionalDictValue(TclObject("target"));
 	if (!target) return;
 	if (auto trgt = target->getString(); trgt.empty()) {
 		removeTape(time);
 	} else {
-		playTape(Filename(trgt), time);
+		playTape(Filename(trgt), time, false);
 	}
 }
 
@@ -178,14 +178,55 @@ void CassettePlayer::autoRun()
 		default:
 			UNREACHABLE; // Shouldn't be possible
 	}
+	// Breakpoints are shared by all machines, so the state is kept per
+	// machine (indexed by machine ID): the breakpoint, and the tape to type
+	// the instructions for.
+	auto id = motherBoard.getMachineID();
 	std::string command = strCat(
 		"namespace eval ::openmsx {\n"
 		"  variable auto_run_bp\n"
+		"  variable auto_run_tape\n"
 
-		"  proc auto_run_cb {args} {\n"
+		"  proc auto_run_forget {id} {\n"
 		"    variable auto_run_bp\n"
-		"    debug remove_bp $auto_run_bp\n"
-		"    unset auto_run_bp\n"
+		"    variable auto_run_tape\n"
+		// the breakpoint may have been removed by the user
+		"    catch {debug remove_bp $auto_run_bp($id)}\n"
+		"    unset auto_run_bp($id) auto_run_tape($id)\n"
+		"  }\n"
+
+		"  proc auto_run_cb {id args} {\n"
+		"    variable auto_run_bp\n"
+		"    variable auto_run_tape\n"
+
+		// Another machine hit the hook: leave it for the one that has
+		// the tape.
+		"    if {[machine] ne $id && $id in [list_machines]} return\n"
+
+		"    set tape $auto_run_tape($id)\n"
+		"    auto_run_forget $id\n"
+
+		// Only type when the active machine has the tape. It doesn't
+		// when the tape was ejected, or when the machine is gone (e.g.
+		// switched to another machine), unless the machine was
+		// replaced (reverse, loadstate of this session), which gives
+		// it a new machine ID.
+		// The tape check alone can't tell a replaced machine from
+		// another machine that has the same tape (e.g. when the
+		// machine with this autorun was deleted). That other machine
+		// has normally already read from the tape, while a replaced
+		// machine that still waits for its autorun hasn't. So at the
+		// first hook (H_READ, which types nothing: '{}'), only type
+		// when the tape hasn't been read yet. The next instructions
+		// (RUN after CLOAD) follow the loading, so they're not checked.
+		// The position isn't exactly 0 then: the motor runs briefly at
+		// each reset (on an NMS 8250 it's 13us when BASIC is ready).
+		// So allow up to a second: the first file only starts after
+		// seconds of silence and leader tone (for a CAS image: 2s of
+		// silence, then about 2.1s of leader tone).
+		"    if {[catch {machine_info media cassetteplayer} m] ||\n"
+		"        [dict get $m target] ne $tape ||\n"
+		"        ([lindex $args 0] eq \"{}\" && [dict get $m position] >= 1)} return\n"
 
 		// Without the 0.2s delay here, the type command gets messed up
 		// on MSX1 machines for some reason (starting to type too early?)
@@ -199,18 +240,27 @@ void CassettePlayer::autoRun()
 
 		// H_READ is used by some firmwares; we need to hook the
 		// H_MAIN that happens immediately after H_READ.
-		"    set cmd \"openmsx::auto_run_cb $next\"\n"
-		"    set auto_run_bp [debug set_bp ", H_MAIN, " 1 \"$cmd\"]\n"
+		"    set id [machine]\n"
+		"    set auto_run_tape($id) $tape\n"
+		"    set cmd \"openmsx::auto_run_cb $id $next\"\n"
+		"    set auto_run_bp($id) [debug set_bp ", H_MAIN, " 1 \"$cmd\"]\n"
 		"  }\n"
 
-		"  if {[info exists auto_run_bp]} {debug remove_bp $auto_run_bp\n}\n"
-		"  set auto_run_bp [debug set_bp ", H_READ, " 1 {\n"
-		"    openmsx::auto_run_cb {{}} ", instr1, ' ', instr2, "\n"
+		// Forget the machines that are gone, e.g. switched to another
+		// machine before the breakpoint was hit, and the previous
+		// autorun of this machine.
+		"  foreach m [array names auto_run_bp] {\n"
+		"    if {$m ni [list_machines] || $m eq \"", id, "\"} {auto_run_forget $m}\n"
+		"  }\n"
+		"  set auto_run_bp(", id, ") [debug set_bp ", H_READ, " 1 {\n"
+		"    openmsx::auto_run_cb ", id, " {{}} ", instr1, ' ', instr2, "\n"
 		"  }]\n"
+		"}\n",
+		makeTclList("set", tmpStrCat("::openmsx::auto_run_tape(", id, ')'),
+		            getImageName().getResolved()).getString(), '\n',
 
 		// re-trigger hook(s), needed when already booted in BASIC
-		"  type_via_keyboard \'\\r\n"
-		"}");
+		id, "::type_via_keyboard \'\\r\n");
 	try {
 		motherBoard.getCommandController().executeCommand(command);
 	} catch (CommandException& e) {
@@ -430,7 +480,7 @@ void CassettePlayer::insertTape(const Filename& filename, EmuTime time)
 	setImageName(filename);
 }
 
-void CassettePlayer::playTape(const Filename& filename, EmuTime time)
+void CassettePlayer::playTape(const Filename& filename, EmuTime time, bool doAutoRun)
 {
 	// Temporally go to STOP state:
 	// RECORD: First close the recorded image. Otherwise it goes wrong
@@ -439,17 +489,17 @@ void CassettePlayer::playTape(const Filename& filename, EmuTime time)
 	//       (tapePos can be beyond end-of-tape).
 	setState(State::STOP, getImageName(), time); // keep current image
 	insertTape(filename, time);
-	rewind(time); // sets PLAY mode
+	rewind(time, doAutoRun); // sets PLAY mode
 }
 
-void CassettePlayer::rewind(EmuTime time)
+void CassettePlayer::rewind(EmuTime time, bool doAutoRun)
 {
 	sync(time); // before tapePos changes
 	assert(getState() != State::RECORD);
 	tapePos = EmuTime::zero();
 	audioPos = 0;
 	wind(time);
-	autoRun();
+	if (doAutoRun) autoRun();
 }
 
 void CassettePlayer::wind(EmuTime time)

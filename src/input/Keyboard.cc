@@ -743,6 +743,7 @@ Keyboard::Keyboard(MSXMotherBoard& motherBoard,
 	, modifierPos(modifierPosForMatrix[matrix_])
 	, keyMatrixUpCmd  (commandController, stateChangeDistributor, scheduler_)
 	, keyMatrixDownCmd(commandController, stateChangeDistributor, scheduler_)
+	, keyPositionCmd(commandController)
 	, keyTypeCmd      (commandController, stateChangeDistributor, scheduler_)
 	, msxcode2UnicodeCmd(commandController)
 	, unicode2MsxcodeCmd(commandController)
@@ -755,6 +756,7 @@ Keyboard::Keyboard(MSXMotherBoard& motherBoard,
 	, keybDebuggable(motherBoard)
 	, unicodeKeymap(config.getChildData(
 		"keyboard_type", defaultKeymapForMatrix[matrix_]))
+	, keyboardInfo(unicodeKeymap, modifierPos)
 	, matrixType(matrix_)
 	, hasKeypad(config.getChildDataAsBool("has_keypad", true))
 	, blockRow11(matrix_ == Matrix::MSX
@@ -1168,6 +1170,15 @@ void Keyboard::processCodeKanaChange(EmuTime time, bool down)
 {
 	if (down) {
 		locksOn ^= KeyInfo::CODE_MASK;
+		// In CHARACTER mode, when CODE/KANA is a lock key, only tap it:
+		// it's released again right after (like an auto-toggle, see
+		// pressUnicodeByUser()), however long the host key is held. A
+		// held key is repeated by the MSX, which toggles its lock several
+		// times, and then 'locksOn' no longer matches the MSX's state.
+		if ((keyboardSettings.getMappingMode() == KeyboardSettings::MappingMode::CHARACTER) &&
+		    (modifierIsLock & KeyInfo::CODE_MASK)) {
+			codeKanaTemporarilyPressed = true;
+		}
 	}
 	updateKeyMatrix(time, down, modifierPos[KeyInfo::Modifier::CODE]);
 }
@@ -1760,6 +1771,50 @@ std::string Keyboard::KeyMatrixDownCmd::help(std::span<const TclObject> /*tokens
 }
 
 
+// class KeyPositionCmd
+
+Keyboard::KeyPositionCmd::KeyPositionCmd(CommandController& commandController_)
+	: Command(commandController_, "msx_key_position")
+{
+}
+
+void Keyboard::KeyPositionCmd::execute(std::span<const TclObject> tokens, TclObject& result)
+{
+	checkNumArgs(tokens, Between{1, 2}, Prefix{1}, "?msxkeyname?");
+
+	const auto& keyboardInfo = OUTER(Keyboard, keyPositionCmd).keyboardInfo;
+
+	if (tokens.size() == 1) {
+		result.addListElements(keyboardInfo.getMsxKeyNames());
+	} else {
+		auto name = tokens[1].getString();
+		if (auto pos = keyboardInfo.getMsxKeyPosition(name);
+		    pos.isValid()) {
+			result.addListElement(pos.getRow());
+			result.addListElement(pos.getColumn());
+		} else {
+			throw CommandException("No MSX-key with name: ", name);
+		}
+	}
+}
+
+std::string Keyboard::KeyPositionCmd::help(std::span<const TclObject> /*tokens*/) const
+{
+	return "msx_key_position                    Returns a list of all MSX key names\n"
+	       "msx_key_position [<msx-key-name>]   Returns a 'row,column' pair indicating the position of the given key in the MSX keyboard matrix\n"
+	       "\n"
+	       "Example usage:\n"
+	       "  lassign [msx_key_position ESCAPE] row column\n"
+	       "  keymatrixdown $row [expr {1 << $column}]\n";
+}
+
+void Keyboard::KeyPositionCmd::tabCompletion(std::vector<std::string>& tokens) const
+{
+	const auto& keyboardInfo = OUTER(Keyboard, keyPositionCmd).keyboardInfo;
+	completeString(tokens, keyboardInfo.getMsxKeyNames(), false);
+}
+
+
 // class MsxKeyEventQueue
 
 Keyboard::MsxKeyEventQueue::MsxKeyEventQueue(
@@ -1772,10 +1827,11 @@ Keyboard::MsxKeyEventQueue::MsxKeyEventQueue(
 void Keyboard::MsxKeyEventQueue::process_asap(
 	EmuTime time, const Event& event)
 {
-	bool processImmediately = eventQueue.empty();
+	// A pending sync point processes the event (see processFront()).
+	bool processImmediately = eventQueue.empty() && !isPending();
 	eventQueue.push_back(event);
 	if (processImmediately) {
-		executeUntil(time);
+		processFront(time, false);
 	}
 }
 
@@ -1786,6 +1842,13 @@ void Keyboard::MsxKeyEventQueue::clear()
 }
 
 void Keyboard::MsxKeyEventQueue::executeUntil(EmuTime time)
+{
+	// No event came in while waiting, see processFront().
+	if (eventQueue.empty()) return;
+	processFront(time, true);
+}
+
+void Keyboard::MsxKeyEventQueue::processFront(EmuTime time, bool late)
 {
 	// Get oldest event from the queue and process it
 	const Event& event = eventQueue.front();
@@ -1811,14 +1874,23 @@ void Keyboard::MsxKeyEventQueue::executeUntil(EmuTime time)
 				// character that was pressed for it.
 				eventQueue.emplace_front(KeyUpEvent::create(SDLK_UNKNOWN));
 			}
+			if (std::exchange(keyboard.codeKanaTemporarilyPressed, false)) {
+				// Release the tapped CODE/KANA key, before any of the
+				// other events in the queue.
+				eventQueue.emplace_front(KeyUpEvent::create(keyboard.keyboardSettings.getCodeKanaHostKey()));
+			}
 		} else {
 			// it's possible clear() has been called
 			// (indirectly from keyboard.processQueuedEvent())
 		}
 	}
 
-	if (!eventQueue.empty()) {
-		// There are still events. Process them in 1/15s from now
+	if (!eventQueue.empty() || late) {
+		// Process the next event 1/15s from now. After an event that
+		// was processed later than it came in, also when the next one
+		// comes in only after this one: otherwise both could be
+		// processed almost at the same time, too short for the MSX
+		// to see them (e.g. a key press and its release).
 		setSyncPoint(time + EmuDuration::hz(15));
 	}
 }

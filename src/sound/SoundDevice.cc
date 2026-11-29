@@ -11,11 +11,9 @@
 #include "StringOp.hh"
 #include "inplace_buffer.hh"
 #include "narrow.hh"
-#include "one_of.hh"
 #include "xrange.hh"
 
 #include <algorithm>
-#include <bit>
 #include <cassert>
 #include <cmath>
 
@@ -47,21 +45,21 @@ void SoundDevice::addFill(float*& buf, float val, unsigned num)
 }
 
 SoundDevice::SoundDevice(MSXMixer& mixer_, std::string_view name_, static_string_view description_,
-			 unsigned numChannels_, unsigned inputRate, bool stereo_)
+			 unsigned numChannels_, unsigned inputRate, Output output_)
 	: mixer(mixer_)
 	, name(makeUnique(mixer, name_))
 	, description(description_)
 	, numChannels(numChannels_)
-	, stereo(stereo_ ? 2 : 1)
+	, outputMode(output_)
 {
 	assert(numChannels <= MAX_CHANNELS);
-	assert(stereo == one_of(1u, 2u));
 
 	setInputRate(inputRate);
 
 	// initially no channels are muted
 	std::ranges::fill(channelMuted, false);
 	std::ranges::fill(channelBalance, Balance{.left = 1.0f, .right = 1.0f});
+	updateChannelGroups();
 }
 
 SoundDevice::~SoundDevice() = default;
@@ -102,7 +100,13 @@ void SoundDevice::registerSound(const DeviceConfig& config)
 			continue;
 		}
 
-		auto channels = StringOp::parseRange(channel->getValue(), 1, numChannels);
+		// A per-channel balance turns a mono device into a stereo
+		// device. That's still possible here: the device isn't yet
+		// registered with the mixer (so e.g. no resampler yet).
+		auto channels = StringOp::parseRange(channel->getValue(), 1, numChannels); // may throw
+		if (*balance != 0) outputMode = Output::STEREO;
+		if (outputMode == Output::MONO) continue; // balance=0 is the default
+
 		channels.foreachSetBit([&](size_t c) {
 			setBalance(unsigned(c - 1), narrow_cast<float>(*balance) * (1.0f / 100.0f));
 		});
@@ -116,30 +120,54 @@ void SoundDevice::setBalance(unsigned channel, float balance)
 	assert(channel < numChannels);
 	assert(-1.0f <= balance);
 	assert(balance <= 1.0f);
+	assert(outputMode == Output::STEREO);
 
-	if (balance != 0.0f) balanceCenter = false;
-	auto left  = std::sqrt(1.0f - balance);
-	auto right = std::sqrt(1.0f + balance);
-	channelBalance[channel] = Balance{.left = left, .right = right};
+	channelBalance[channel] = calcBalance(balance);
+	updateChannelGroups();
 }
 
-void SoundDevice::enableSetChannelFactors()
+SoundDevice::Balance SoundDevice::calcBalance(float position)
 {
-	balanceCenter = false;
-	postSetBalance();
+	// The 'max' makes sure that in case of rounding errors we don't take
+	// the sqrt() of a negative number.
+	return {.left  = std::sqrt(std::max(0.0f, 1.0f - position)),
+	        .right = std::sqrt(std::max(0.0f, 1.0f + position))};
+}
+
+void SoundDevice::updateChannelGroups()
+{
+	// Channels with the same balance are put in the same group.
+	numGroups = 0;
+	for (auto channel : xrange(numChannels)) {
+		auto groups = std::span{groupBalance}.first(numGroups);
+		auto it = std::ranges::find(groups, channelBalance[channel]);
+		if (it == groups.end()) {
+			groupBalance[numGroups++] = channelBalance[channel];
+		}
+		channelGroup[channel] = narrow<uint8_t>(std::distance(groups.begin(), it));
+	}
 }
 
 void SoundDevice::setChannelFactors(unsigned channel, float left, float right, EmuTime time)
 {
-	assert(channel < numChannels);
-	assert(!balanceCenter);
-	mixer.updateStream(time);
-	channelBalance[channel] = Balance{.left = left, .right = right};
+	ChannelFactors factors{.channel = channel, .left = left, .right = right};
+	setChannelFactors(std::span{&factors, 1}, time);
 }
 
-void SoundDevice::postSetBalance()
+void SoundDevice::setChannelFactors(std::span<const ChannelFactors> factors, EmuTime time)
 {
-	mixer.updateSoftwareVolume(*this);
+	assert(outputMode == Output::STEREO);
+	assert(std::ranges::all_of(factors, [&](const auto& f) { return f.channel < numChannels; }));
+	auto changed = [&](const ChannelFactors& f) {
+		return channelBalance[f.channel] != Balance{.left = f.left, .right = f.right};
+	};
+	if (std::ranges::none_of(factors, changed)) return;
+
+	mixer.updateStream(time);
+	for (const auto& f : factors) {
+		channelBalance[f.channel] = Balance{.left = f.left, .right = f.right};
+	}
+	updateChannelGroups();
 }
 
 void SoundDevice::unregisterSound()
@@ -171,7 +199,7 @@ void SoundDevice::recordChannel(unsigned channel, const std::string& filename)
 	bool wasRecording = writer[channel].has_value();
 	if (!filename.empty()) {
 		writer[channel].emplace(
-			filename, stereo, inputSampleRate);
+			filename, 1, inputSampleRate);
 	} else {
 		writer[channel].reset();
 	}
@@ -215,30 +243,53 @@ std::span<const float> SoundDevice::getLastBuffer(unsigned channel)
 bool SoundDevice::mixChannels(float* dataOut, size_t samples)
 {
 	if (samples == 0) return true;
-	size_t outputStereo = isStereo() ? 2 : 1;
+	bool mono = !isStereo();
 
 	inplace_buffer<float*, MAX_CHANNELS> bufs(uninitialized_tag{}, numChannels);
 
-	// TODO optimization: All channels with the same balance (according to
-	// channelBalance[]) could use the same buffer when balanceCenter is
-	// false
+	// By default channels share a buffer (generateChannels() then calculates
+	// the sum of those channels):
+	// - For a mono device all channels are generated in 'dataOut'.
+	// - For a stereo device all channels with the same balance (the same
+	//   group) are generated in the same buffer in 'groupBuffers'.
+	// But these channels need their own buffer:
 	auto needSeparateBuffer = [&](unsigned channel) {
 		return channelBuffers[channel].requestCounter != 0
 		    || channelMuted[channel]
-		    || writer[channel]
-		    || !balanceCenter;
+		    || writer[channel];
 	};
-	bool anySeparateChannel = false;
-	auto size = narrow<unsigned>(samples * stereo);
+	static_assert(MAX_CHANNELS <= 32);
+	uint32_t separateChannels = 0; // bit-mask of channels
+	uint32_t usedGroups = 0;       // bit-mask of groups
+	auto size = narrow<unsigned>(samples);
 	auto padded = (size + 3) & ~3; // round up to multiple of 4
+	// Distance between the group buffers. Not simply 'padded': when that's
+	// a multiple of 4kB all buffers map to the same cache sets (measured:
+	// with 16 groups of 1024 samples that made this method 1.6x slower).
+	size_t groupStride = padded + 16;
+	if (!mono) {
+		if (auto needed = numGroups * groupStride;
+		    groupBuffers.size() < needed) [[unlikely]] {
+			groupBuffers.resize(needed);
+		}
+	}
+	auto groupBuffer = [&](unsigned group) {
+		return &groupBuffers[group * groupStride];
+	};
 	for (auto i : xrange(numChannels)) {
 		auto& cb = channelBuffers[i];
 		if (!needSeparateBuffer(i)) {
 			// no need to keep this channel separate
-			bufs[i] = dataOut;
+			if (mono) {
+				bufs[i] = dataOut;
+			} else {
+				auto group = channelGroup[i];
+				bufs[i] = groupBuffer(group);
+				usedGroups |= 1u << group;
+			}
 			cb.stopIdx = 0; // no valid last data
 		} else {
-			anySeparateChannel = true;
+			separateChannels |= 1u << i;
 			cb.requestCounter = (cb.requestCounter < samples) ? 0 : unsigned(cb.requestCounter - samples);
 
 			if (auto remainingSize = narrow<unsigned>(cb.buffer.size() - cb.stopIdx);
@@ -264,61 +315,124 @@ bool SoundDevice::mixChannels(float* dataOut, size_t samples)
 		}
 	}
 
-	static_assert(sizeof(float) == sizeof(uint32_t));
-	if ((numChannels != 1) || anySeparateChannel) {
-		// The generateChannels() method of SoundDevices with more than
-		// one channel will _add_ the generated channel data in the
-		// provided buffers. Those with only one channel will directly
-		// replace the content of the buffer. For the former we must
-		// start from a buffer containing all zeros.
-		std::ranges::fill(std::span{dataOut, outputStereo * samples}, 0.0f);
+	// The generateChannels() method of SoundDevices with more than one
+	// channel will _add_ the generated channel data in the provided
+	// buffers. Those with only one channel will directly replace the
+	// content of the buffer. For the former we must start from a buffer
+	// containing all zeros.
+	if (mono) {
+		if ((numChannels != 1) || separateChannels) {
+			std::ranges::fill(std::span{dataOut, samples}, 0.0f);
+		}
+	} else {
+		for (auto group : xrange(numGroups)) {
+			if (usedGroups & (1u << group)) {
+				std::ranges::fill(std::span{groupBuffer(group), size}, 0.0f);
+			}
+		}
 	}
 
 	generateChannels(bufs, narrow<unsigned>(samples));
 
-	if (!anySeparateChannel) {
+	// A channel with both factors zero isn't audible. Handle it like a
+	// channel that was muted by the device itself: then it's also silent
+	// when that channel is recorded or shown in the GUI.
+	for (auto i : xrange(numChannels)) {
+		if (isChannelOff(i)) {
+			bufs[i] = nullptr;
+		}
+	}
+
+	if (mono && !separateChannels) {
 		return std::ranges::any_of(xrange(numChannels),
 		                      [&](auto i) { return bufs[i]; });
 	}
 
-	for (auto i : xrange(numChannels)) {
-		// record channels
-		if (writer[i]) {
-			assert(bufs[i] != dataOut);
-			if (bufs[i]) {
-				auto amp = getAmplificationFactor();
-				if (stereo == 1) {
-					writer[i]->write(
-						std::span{bufs[i], samples},
-						amp.left);
+	if (separateChannels) {
+		for (auto i : xrange(numChannels)) {
+			// record channels
+			if (writer[i]) {
+				assert(bufs[i] != dataOut);
+				if (bufs[i]) {
+					writer[i]->write(std::span{bufs[i], samples},
+					                 getChannelAmplificationFactor());
 				} else {
-					writer[i]->write(
-						std::span{std::bit_cast<const StereoFloat*>(bufs[i]), samples},
-						amp.left, amp.right);
+					writer[i]->writeSilence(narrow<unsigned>(samples));
 				}
+			}
+			// update silent info in channelBuffers
+			auto& cb = channelBuffers[i];
+			if (bufs[i]) {
+				cb.silent = 0;
 			} else {
-				writer[i]->writeSilence(narrow<unsigned>(stereo * samples));
+				cb.silent += narrow<unsigned>(samples);
 			}
 		}
-		// update silent info in channelBuffers
-		auto& cb = channelBuffers[i];
-		if (bufs[i]) {
-			cb.silent = 0;
-		} else {
-			cb.silent += narrow<unsigned>(samples);
+	}
+
+	if (!mono) {
+		// Collect the buffers that contribute to the output: the
+		// non-silent group buffers and the non-silent, non-muted
+		// separate channels. Each with their balance.
+		inplace_buffer<const float*, MAX_CHANNELS> mixBufs   (uninitialized_tag{}, numChannels);
+		inplace_buffer<Balance,      MAX_CHANNELS> mixBalance(uninitialized_tag{}, numChannels);
+		unsigned numMix = 0;
+		auto add = [&](const float* buf, const Balance& balance) {
+			if ((balance.left == 0.0f) && (balance.right == 0.0f)) return;
+			mixBufs[numMix] = buf;
+			mixBalance[numMix] = balance;
+			++numMix;
+		};
+		uint32_t activeGroups = 0;
+		for (auto i : xrange(numChannels)) {
+			if (!bufs[i]) continue; // muted by the device itself
+			if (separateChannels & (1u << i)) {
+				if (!channelMuted[i]) {
+					add(bufs[i], channelBalance[i]);
+				}
+			} else {
+				activeGroups |= 1u << channelGroup[i];
+			}
 		}
+		for (auto group : xrange(numGroups)) {
+			if (activeGroups & (1u << group)) {
+				add(groupBuffer(group), groupBalance[group]);
+			}
+		}
+		if (numMix == 0) return false;
+
+		// Apply the balance and mix to a stereo output.
+		{
+			const float* in = mixBufs[0];
+			auto l = mixBalance[0].left;
+			auto r = mixBalance[0].right;
+			for (size_t i = 0; i < samples; ++i) {
+				dataOut[2 * i + 0] = in[i] * l;
+				dataOut[2 * i + 1] = in[i] * r;
+			}
+		}
+		for (unsigned j = 1; j < numMix; ++j) {
+			const float* __restrict in = mixBufs[j];
+			float* __restrict out = dataOut;
+			auto l = mixBalance[j].left;
+			auto r = mixBalance[j].right;
+			for (size_t i = 0; i < samples; ++i) {
+				out[2 * i + 0] += in[i] * l;
+				out[2 * i + 1] += in[i] * r;
+			}
+		}
+
+		return true;
 	}
 
 	// remove muted channels (explicitly by user or by device itself)
 	bool anyUnmuted = false;
 	unsigned numMix = 0;
-	inplace_buffer<Balance, MAX_CHANNELS> mixBalance(uninitialized_tag{}, numChannels);
 	for (auto i : xrange(numChannels)) {
 		if (bufs[i] && !channelMuted[i]) {
 			anyUnmuted = true;
 			if (bufs[i] != dataOut) {
 				bufs[numMix] = bufs[i];
-				mixBalance[numMix] = channelBalance[i];
 				++numMix;
 			}
 		}
@@ -329,37 +443,10 @@ bool SoundDevice::mixChannels(float* dataOut, size_t samples)
 		return anyUnmuted;
 	}
 
-	// actually mix channels
-	if (!balanceCenter) {
-		size_t i = 0;
-		do {
-			float left0  = 0.0f;
-			float right0 = 0.0f;
-			float left1  = 0.0f;
-			float right1 = 0.0f;
-			unsigned j = 0;
-			do {
-				left0  += bufs[j][i + 0] * mixBalance[j].left;
-				left1  += bufs[j][i + 1] * mixBalance[j].left;
-				right0 += bufs[j][i + 0] * mixBalance[j].right;
-				right1 += bufs[j][i + 1] * mixBalance[j].right;
-				j++;
-			} while (j < numMix);
-			dataOut[i * 2 + 0] = left0;
-			dataOut[i * 2 + 1] = right0;
-			dataOut[i * 2 + 2] = left1;
-			dataOut[i * 2 + 3] = right1;
-			i += 2;
-		} while (i < samples);
-
-		return true;
-	}
-
 	// In the past we had ARM and x86-SSE2 optimized assembly routines for
 	// the stuff below. Currently this code is only rarely used anymore
 	// (only when recording or muting individual sound chip channels), so
 	// it's not worth the extra complexity anymore.
-	size_t num = samples * stereo;
 	size_t i = 0;
 	do {
 		auto out0 = dataOut[i + 0];
@@ -379,7 +466,7 @@ bool SoundDevice::mixChannels(float* dataOut, size_t samples)
 		dataOut[i + 2] = out2;
 		dataOut[i + 3] = out3;
 		i += 4;
-	} while (i < num);
+	} while (i < samples);
 
 	return true;
 }

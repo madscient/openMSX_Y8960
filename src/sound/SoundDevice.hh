@@ -5,10 +5,15 @@
 #include "WavWriter.hh"
 #include "static_string_view.hh"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
+#include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace openmsx {
 
@@ -20,6 +25,51 @@ class SoundDevice
 {
 public:
 	static constexpr unsigned MAX_CHANNELS = 24;
+
+	/** The channels of a sound device are always mono. But the combined
+	  * output of the device can be either mono or stereo.
+	  *  MONO:   The output is the sum of all channels.
+	  *  STEREO: Each channel has a left and right factor. So a channel
+	  *          can have a different volume in the left and right output
+	  *          (e.g. panning). See setBalance() and setChannelFactors().
+	  * A device has to announce this upfront (in the constructor), because
+	  * the rest of the sound flow is different for mono and stereo
+	  * devices. A stereo device is more expensive.
+	  * One exception: a per-channel balance in the config file turns a MONO
+	  * device into a STEREO device, see registerSound().
+	  */
+	enum class Output : uint8_t { MONO, STEREO };
+
+	/** Left and right amplitude multiplication factors. */
+	struct Balance {
+		float left, right;
+		[[nodiscard]] bool operator==(const Balance&) const = default;
+	};
+
+	/** The one place that defines how a sound is distributed over the left
+	  * and right output.
+	  * @param position [-1, +1], -1: fully left, 0: center, +1: fully right
+	  * @return The factors relative to the center position: {1, 1} for
+	  *         the center, {sqrt(2), 0} for fully left.
+	  * The power (left^2 + right^2) is the same for all positions, so the
+	  * loudness doesn't depend on the position.
+	  */
+	[[nodiscard]] static Balance calcBalance(float position);
+
+	/** The gain (in the mixer) for a channel with factors {1, 1}: that's
+	  * a channel of a MONO device, or a channel of a STEREO device in the
+	  * center. Such a channel is played at -3dB on both sides, so that
+	  * fully left or right (see calcBalance()) is played at 0dB.
+	  */
+	static constexpr float CENTER_GAIN = std::numbers::sqrt2_v<float> / 2.0f; // sqrt(0.5)
+
+	/** Channel factor for the outputs of a sound chip that has per channel
+	  * a left and a right output (enable bits, panning). On such a chip a
+	  * channel that's enabled on both outputs plays at full volume on
+	  * both, so 3dB louder than a channel in the center of a MONO device.
+	  * This factor compensates for CENTER_GAIN.
+	  */
+	static constexpr float FULL_OUTPUT = std::numbers::sqrt2_v<float>;
 
 	SoundDevice(const SoundDevice&) = delete;
 	SoundDevice(SoundDevice&&) = delete;
@@ -40,16 +90,11 @@ public:
 	 */
 	[[nodiscard]] unsigned getNumChannels() const { return numChannels; }
 
-	/** Are the individual channels of this device stereo?
-	 */
-	[[nodiscard]] bool hasStereoChannels() const {
-		return stereo == 2;
-	}
-
-	/** Is the full output of this device stereo?
+	/** Is the output of this device stereo? (The individual channels are
+	  * always mono.)
 	  */
 	[[nodiscard]] bool isStereo() const {
-		return hasStereoChannels() || !balanceCenter;
+		return outputMode == Output::STEREO;
 	}
 
 	/** Gets this device its 'amplification factor'.
@@ -73,6 +118,16 @@ public:
 		return {.left = f * softwareVolumeLeft, .right = f * softwareVolumeRight};
 	}
 
+	/** The amplification factor for a single (mono) channel, e.g. to
+	  * record it or to show it in the GUI: the largest of the left and
+	  * the right factor. (So that a channel isn't shown as silent when the
+	  * MSX software only set the left 'software volume' to zero.)
+	  */
+	[[nodiscard]] float getChannelAmplificationFactor() const {
+		auto [left, right] = getAmplificationFactor();
+		return std::max(left, right);
+	}
+
 	/** Change the 'software volume' of this sound device.
 	  *
 	  * Some devices like 'Carnivore2' include sound chips (e.g. SCC and
@@ -92,32 +147,65 @@ public:
 	/** Change the balance of a single channel.
 	 * @param channel [0, numChannels)
 	 * @param balance [-1, +1], -1: fully left, 0: center, +1: fully right
-	 *                 The sum of the energy of the left and right channel is kept constant.
-	 * NOTE: after calling setBalance() a number of times you must also call postSetBalance() once.
+	 *                 The power stays the same as without balance, it's only
+	 *                 distributed over left and right, see calcBalance().
 	 * NOTE: this is meant to be called during the construction phase (before audio generation starts).
+	 * NOTE: only allowed for devices with Output::STEREO.
 	 */
 	void setBalance(unsigned channel, float balance);
-	virtual void postSetBalance();
-
-	/** Enable the use of setChannelFactors().
-	 * This method may only be called during the construction phase (after
-	 * the call to registerSound(), before audio generation starts).
-	 * It must be called (as preparation) before it's allowed to call setChannelFactors().
-	 */
-	void enableSetChannelFactors();
 
 	/** Set the left/right multiplication factors per channel.
 	 *
 	 * In a way this is similar to setBalance(), it (over)writes the same
 	 * factors.  But this gives more control, it can also be used the change
 	 * the volume per channel.
-
+	 * The factors {1, 1} give the same result as a channel of a MONO device.
+	 *
 	 * And most important: it's allowed to call this at-run-time (during
-	 * sound generation), but only after enableSetChannelFactors() has been
-	 * called (during construction). And then this disables some internal
-	 * optimizations to make this possible.
+	 * sound generation). It's also allowed before registerSound().
+	 * But only for devices that were constructed with Output::STEREO.
 	 */
 	void setChannelFactors(unsigned channel, float left, float right, EmuTime time);
+
+	/** The same for several channels at once. Use this when the factors of
+	 * more than one channel change at the same moment: the sound stream
+	 * and the internal administration are then only updated once.
+	 */
+	struct ChannelFactors {
+		unsigned channel;
+		float left, right;
+	};
+	void setChannelFactors(std::span<const ChannelFactors> factors, EmuTime time);
+
+	/** For sound chips that have per channel a left and a right output
+	 * that can be enabled separately: sets the channel factors to
+	 * FULL_OUTPUT for an enabled and to 0 for a disabled output.
+	 * (Not an overload of setChannelFactors(): with 'bool' next to 'float'
+	 * parameters a call with e.g. 'int' arguments would be ambiguous.)
+	 */
+	void setChannelOutputs(unsigned channel, bool left, bool right, EmuTime time) {
+		auto factors = channelOutputs(channel, left, right);
+		setChannelFactors(std::span{&factors, 1}, time);
+	}
+	/** The factors that setChannelOutputs() sets, to set the outputs of
+	 * several channels at once with setChannelFactors().
+	 */
+	[[nodiscard]] static ChannelFactors channelOutputs(unsigned channel, bool left, bool right) {
+		return {.channel = channel,
+		        .left  = left  ? FULL_OUTPUT : 0.0f,
+		        .right = right ? FULL_OUTPUT : 0.0f};
+	}
+
+	/** Are both channel factors zero? Such a channel isn't audible, and
+	 * it's handled as a silent channel: as if the device itself had set
+	 * the buffer pointer to nullptr in generateChannels(). So it's also
+	 * silent in a recording of that channel and in the wave viewer.
+	 * A device can use this to skip the calculations for such a channel.
+	 */
+	[[nodiscard]] bool isChannelOff(unsigned channel) const {
+		const auto& b = channelBalance[channel];
+		return (b.left == 0.0f) && (b.right == 0.0f);
+	}
 
 	/** Query the last generated audio signal for a specific channel.
 	  * The length of this buffer is fixed (for a specific sound device),
@@ -144,13 +232,10 @@ public:
 	  * This number depends on the native-sample-rate of the device. For all
 	  * devices it will be (approximately) represent the same time duration.
 	  */
-	[[nodiscard]] unsigned getLastMonoBufferSize() const {
+	[[nodiscard]] unsigned getLastBufferSize() const {
 		// Tuned so that both the ImGui waveform and spectrum viewer
 		// look 'nice' (and aren't too expensive to calculate).
 		return inputSampleRate / 7; // ~0.14 seconds
-	}
-	[[nodiscard]] unsigned getLastBufferSize() const {
-		return getLastMonoBufferSize() * stereo;
 	}
 
 protected:
@@ -160,10 +245,10 @@ protected:
 	  * @param description Description for this sound device
 	  * @param numChannels The number of channels for this device
 	  * @param inputRate The sample rate of this sound device
-	  * @param stereo Is this a stereo device
+	  * @param output Is the output of this device mono or stereo
 	  */
 	SoundDevice(MSXMixer& mixer, std::string_view name, static_string_view description,
-	            unsigned numChannels, unsigned inputRate, bool stereo);
+	            unsigned numChannels, unsigned inputRate, Output output);
 	~SoundDevice();
 
 	/** Get amplification/attenuation factor for this device.
@@ -270,9 +355,7 @@ protected:
 	[[nodiscard]] double getEffectiveSpeed() const;
 
 private:
-	struct Balance { // amplitude multiplication factors
-		float left, right;
-	};
+	void updateChannelGroups();
 
 	MSXMixer& mixer;
 	const std::string name;
@@ -284,11 +367,18 @@ private:
 	float softwareVolumeRight = 1.0f;
 	unsigned inputSampleRate;
 	const unsigned numChannels;
-	const unsigned stereo;
 	unsigned numRecordChannels = 0;
 	std::array<Balance,  MAX_CHANNELS> channelBalance;
+
+	// Only used for Output::STEREO: channels with the same balance are
+	// put in the same group, all channels in a group can share one buffer.
+	std::array<uint8_t, MAX_CHANNELS> channelGroup = {}; // channel -> group
+	std::array<Balance, MAX_CHANNELS> groupBalance;      // only [0, numGroups) are valid
+	unsigned numGroups = 1;
+	std::vector<float> groupBuffers; // 'numGroups' consecutive buffers, dynamically grows when needed
+
 	std::array<bool, MAX_CHANNELS> channelMuted;
-	bool balanceCenter = true;
+	Output outputMode;
 
 	// When channel data needs to be collected separately (e.g. because
 	// we're recording the channel, or because we want to present it in the

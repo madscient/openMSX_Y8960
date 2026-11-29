@@ -422,7 +422,7 @@ static bool menuItemWithShortcut(ImGuiManager& manager, const char* label, Short
 void ImGuiTraceViewer::drawMenuBar(EmuTime minT, EmuDuration totalT, Tracer& tracer)
 {
 	im::Menu("File", [&]{
-		ImGui::MenuItem("Select probes and traces", nullptr, &showSelect);
+		ImGui::MenuItem("Select probes and traces", nullptr, &selectWindow.open);
 		if (ImGui::MenuItem("Export as VCD ...")) {
 			manager.openFile->selectNewFile(
 				"Export to VCD", "VCD (*.vcd){.vcd}",
@@ -536,23 +536,23 @@ void ImGuiTraceViewer::drawMenuBar(EmuTime minT, EmuDuration totalT, Tracer& tra
 	});
 	im::Menu("Help", [&]{
 		if (ImGui::MenuItem("Overview")) {
-			showHelp = true;
+			helpWindow.raise();
 			helpSection = HelpSection::OVERVIEW;
 		}
 		if (ImGui::MenuItem("Probes and Traces")) {
-			showHelp = true;
+			helpWindow.raise();
 			helpSection = HelpSection::PROBES_AND_TRACES;
 		}
 		if (ImGui::MenuItem("Graphs")) {
-			showHelp = true;
+			helpWindow.raise();
 			helpSection = HelpSection::GRAPHS;
 		}
 		if (ImGui::MenuItem("Navigation")) {
-			showHelp = true;
+			helpWindow.raise();
 			helpSection = HelpSection::NAVIGATION;
 		}
 		if (ImGui::MenuItem("Example")) {
-			showHelp = true;
+			helpWindow.raise();
 			helpSection = HelpSection::EXAMPLE;
 		}
 	});
@@ -1074,7 +1074,7 @@ void ImGuiTraceViewer::drawNames(float rulerHeight, float rowHeight, int mouseRo
 		const auto& io = ImGui::GetIO();
 
 		auto pos0 = ImGui::GetCursorPos();
-		if (ImGui::Button("Select ...")) showSelect = true;
+		if (ImGui::Button("Select ...")) selectWindow.raise();
 		ImGui::SetCursorPos(pos0);
 
 		ImGui::Dummy({10.0f, rulerHeight});
@@ -1456,15 +1456,15 @@ void ImGuiTraceViewer::paint(MSXMotherBoard* motherBoard)
 			paintMain(*motherBoard);
 		});
 	}
-	if (showSelect) {
+	if (selectWindow.open) {
 		ImGui::SetNextWindowSize(gl::vec2{18, 27} * ImGui::GetFontSize(), ImGuiCond_FirstUseEver);
-		im::Window("Select probes and traces", &showSelect, [&] {
+		im::Window("Select probes and traces", selectWindow, [&] {
 			paintSelect(*motherBoard);
 		});
 	}
-	if (showHelp) {
+	if (helpWindow.open) {
 		ImGui::SetNextWindowSize(gl::vec2{50, 38} * ImGui::GetFontSize(), ImGuiCond_FirstUseEver);
-		im::Window("Trace Viewer Help", &showHelp, [&] {
+		im::Window("Trace Viewer Help", helpWindow, [&] {
 			paintHelp();
 		});
 	}

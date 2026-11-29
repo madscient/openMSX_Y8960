@@ -342,14 +342,14 @@ void ImGuiV9990Regs::paint(MSXMotherBoard* motherBoard)
 {
 	if (!show || !motherBoard) return;
 
-	ImGui::SetNextWindowSize(gl::vec2{41, 40} * ImGui::GetFontSize(), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(gl::vec2{44, 40} * ImGui::GetFontSize(), ImGuiCond_FirstUseEver);
 	im::Window(title.c_str(), &show, [&]{
 		auto* vdp = dynamic_cast<V9990*>(motherBoard->findDevice("Sunrise GFX9000"));
 		if (!vdp) return;
 		auto time = motherBoard->getCurrentTime();
 
 		Regs regs(*vdp, time);
-		drawVDPRegisters(vdpRegisters, regs, hoveredFunction, explanation, [&](auto& viewer) {
+		drawVDPRegisters(vdpRegisters, regs, hoveredFunction, explanation, manager.fontMono, [&](auto& viewer) {
 			im::TreeNode("Screen mode", &openScreen, [&]{
 				static constexpr auto screenRegs = std::to_array<uint8_t>({6, 7, 16});
 				viewer.drawSection(screenRegs);
