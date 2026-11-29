@@ -1466,6 +1466,41 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 
 ## 8. 実行経緯
 
+### 2026-11-30 (65) — FitomHwIF の `dev/hwtest` が FMEngineTest に移り、`README.md` と `level/rhythm-ws/` の 11 か所の参照が切れた。`level/` は移さない
+
+- FMEngineTest のセッションからの知らせ（同日）。向こうが引いたユーザーの言葉（言葉どおり）:「push して、openMSX_Y8960 のクロコにも知らせて」
+  - FitomHwIF の `dev/hwtest/` の道具・試験用のパッチ・対照（`mkhw.py`、`patches/opl2.json`・`opl2ex.json` など）は、FMEngineTest の
+    `dev/hwtest/` に同じ名前で移った。FMEngineTest は `40a85ed` で写し、`fe580e5` で直した。FitomHwIF は `abab174` で消した
+  - `mkhw.py` の使い方は同じで、変わったのは FitomHwIF の場所を `--plugin-repo` で受けるようになったことだけ（省くと隣の FitomHwIF。
+    `fitom_hw.dll` とカタログはそこから取る）。作業用のディレクトリに書くパッチは、`_comment` の 1 行目のほかは前と同じ（向こうの確認。
+    元と新しい `mkhw.py` を同じ引数の 6 通りで比べた。こちらでは回していない）
+  - 新しい測定の記録の置き場は FMEngineTest の `dev/hwtest/plan.md`。2026-11-30 より前の記録は FitomHwIF の `dev/plan.md` に残る
+- こちらで見たこと（**確認済み**）: FMEngineTest の作業ツリー（`4b0aefa`。`origin/main` と同じで、未コミットの変更なし）に
+  `dev/hwtest/mkhw.py` と `patches/opl2.json`・`opl2ex.json`・`y8950.json` がある。`mkhw.py` は `--plugin-repo` を持ち、`README.md` が使う
+  `--port`・`--interface`・`--module`・`--cartridge`・`--chip`・`--lead-ms`・`--test` も持つ。FitomHwIF の作業ツリー（`e3d0dcf`）に
+  `dev/hwtest` は無い。FMEngineTest は公開（`gh repo view --json visibility`）
+- 切れた参照（**確認済み**: `6e926a4b4` で `git grep -i "fitom\|hwtest\|mkhw\|FMEngineTest"` を `README.md` と `level/` に掛け、当たりを読んだ）
+  - `README.md` の `level/rhythm-ws/` の表の 5 行（`mkws.py`・`take.ps1`・`mkcyws.py`・`mkbd.py`・`mkleak.py`。「FitomHwIF の試験パッチ」
+    「FitomHwIF の試験」）
+  - `README.md` の「リズム音に波形選択が掛かるかを実物で測る」の 2 か所（「FitomHwIF の `dev/hwtest` の仕組み」「FitomHwIF の dev/hwtest で」）
+  - `level/rhythm-ws/` の `mkws.py`・`mkform.py`・`mkcyws.py` の 1 行目（「FitomHwIF の mkhw.py」）と `take.ps1` の 1 行目
+    （「FitomHwIF hwtest suite」）
+- 当たったが直さないもの
+  - `README.md` の SPON の直後の SRST の行。FitomHwIF のプラグインの振る舞いの話で、引っ越しとは関係が無い
+  - `mkhw.py` の名前と `*.mkhw.json` だけの当たり、`README.md` の `--module RE1-Y8950 --test Y8950` の 2 か所。名前も引数も変わっていない
+  - この文書の当たり。その日の経緯の記録で、§5 の `opl2.json` / `opl2ex.json` の 01h の行も、決めた時点のパッチの状態の記録
+- 向こうの 2 通目（同日）。向こうが引いたユーザーの言葉（言葉どおり）:「level/ は推奨どおり」
+  - **決定（ユーザー判断、向こうのセッションから）**: `level/` の 69 本は FMEngineTest に移さず、すべてここに残す。上の参照は FMEngineTest の
+    `dev/hwtest/` に向け直す。FitomHwIF の記録（`dev/plan.md` の「MSXGCA の実機の試験」の決めたことの 18）では、`level/` も移す予定だった。
+    向こうは 69 本を 7 つに分けた表（較正用 10、録音と再生 2、探査 5、小道具 6、回路 1、リズムの測定 35、GPL に絡むもの 10）を出し、
+    決定と分類を FMEngineTest の `dev/hwtest/plan.md` の決めたことの 6 に書いた（`953d66b`）。**前提**: `level/` を FMEngineTest から
+    使う形が、`mkhw.py` が隣のリポジトリとして指すことと、こちらの道具が `mkhw.py` の書いたパッチを書き換えることの 2 つだけである限り成立する
+  - 本数は合う（**確認済み**: `git ls-files doc/fork/y8960/level` が 69 本）。分類の中身は見ていない
+- **リポジトリをまたぐ制約**: FMEngineTest の `dev/hwtest/mkhw.py` は、録音の道具の素性（sha256 など）を書くために
+  `doc/fork/y8960/level/tones-mga.ps1` を、このリポジトリを隣に置いた形で指している（**確認済み**: `mkhw.py` の `RECORDER` の定数）。
+  写してはいない。`tones-mga.ps1` のパスを変えるときは、FMEngineTest に知らせる
+- 直す 11 か所の文面と、`push` の可否はユーザーに聞く（未決）
+
 ### 2026-11-24 (64) — #2320 がマージされた。upstream の `fcf77ffcf` を `main` にマージで取り込み、先に持っていた直しの差が消えた
 
 ユーザーの言葉（言葉どおり）:「PRがマージされたので確認して上流を取り込み」
