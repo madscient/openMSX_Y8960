@@ -1499,7 +1499,23 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 - **リポジトリをまたぐ制約**: FMEngineTest の `dev/hwtest/mkhw.py` は、録音の道具の素性（sha256 など）を書くために
   `doc/fork/y8960/level/tones-mga.ps1` を、このリポジトリを隣に置いた形で指している（**確認済み**: `mkhw.py` の `RECORDER` の定数）。
   写してはいない。`tones-mga.ps1` のパスを変えるときは、FMEngineTest に知らせる
-- 直す 11 か所の文面と、`push` の可否はユーザーに聞く（未決）
+- 示した確認は 3 つ: 1 は 11 か所を直して push すること、2 はこのマシン（Win10 機）に残る worktree `derived/pr` と枝 `y8960-fixes`
+  （`749125099`。(64) の申し送り）を消すこと、3 は `README.md` の `tones-mga.ps1` の行に、FMEngineTest が指していることを 1 文足すこと
+- ユーザーの返事（言葉どおり）:「1-3 ぜんぶok」
+- 11 か所を直した。「FitomHwIF」を「FMEngineTest」に替え、`README.md` の「実機に流すのは」の行にだけ「チップへ書くプラグインは隣の
+  FitomHwIF から取る」を足した。`README.md` の `tones-mga.ps1` の行に 1 文足した（ユーザーの返事の 3）
+  - **確認済み**: 差分は `README.md` が 9 行、道具 4 本が 1 行ずつ。行末の形は変わっていない（`git ls-files --eol`）。`mkws.py`・`mkform.py`・
+    `mkcyws.py` は Python の構文解析が通り、`take.ps1` は PowerShell の構文解析の誤りが 0 件。道具は走らせていない（変えたのは頭のコメントだけ）
+  - 直した後に `README.md` と `level/` で FitomHwIF に当たるのは、足した「隣の FitomHwIF」と、上の SPON の直後の SRST の行だけ
+- worktree `derived/pr` を外し、枝 `y8960-fixes` を消した（ユーザーの返事の 2）
+  - 外す前に見たこと（**確認済み**）: 追跡しているファイルの変更は 0 件。無視されたファイルが `derived/`（`work`・`3rdParty`・
+    `x64-VC-Release`・`version.log`）と `build/__pycache__/` にあり、一緒に消えることはユーザーに示してあった
+  - **中にジャンクションが 3 つあった**（`derived/pr/derived/3rdParty`・`derived/work/user/systemroms/local`・`x64-VC-Release/3rdParty`）。
+    指す先は本体の作業ツリーの `derived/3rdparty`・`derived/openmsx-user/systemroms`・`derived/x64-VC-Release/3rdParty`。
+    ジャンクションだけを先に外し（中身のある普通のディレクトリなら止まる消し方）、それから `git worktree remove` した
+  - **確認済み**: 指す先 3 つのファイル数と合計の大きさ（18296 本・463247845 バイト、1 本・65536 バイト、1205 本・331440682 バイト）は、
+    ジャンクションを外す前、外した後、`git worktree remove` の後の 3 回で同じ。`git worktree list` は本体だけ。枝は `git branch -d` で消えた（`main` に入っている）
+  - 手元に残る `origin/y8960-fixes` の追跡用の参照（origin では消えている）は、合意の外なので残した
 
 ### 2026-11-24 (64) — #2320 がマージされた。upstream の `fcf77ffcf` を `main` にマージで取り込み、先に持っていた直しの差が消えた
 

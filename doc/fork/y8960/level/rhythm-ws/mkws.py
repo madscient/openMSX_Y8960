@@ -1,4 +1,4 @@
-"""FitomHwIF の mkhw.py が作業用のディレクトリに書いた OPL2 / OPL2EX の試験パッチを書き換え、リズム音の 6 スロットの
+"""FMEngineTest の mkhw.py が作業用のディレクトリに書いた OPL2 / OPL2EX の試験パッチを書き換え、リズム音の 6 スロットの
 波形を 0、1、2、3、0 と変えながら 5 つのリズム音を鳴らすパッチにする。01h の b5（波形選択の許可）を立てる。
 
     py mkws.py <作業用のディレクトリ>/patches/opl2.json      （OPL2EX なら opl2ex.json）

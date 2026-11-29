@@ -1,4 +1,4 @@
-"""FitomHwIF の mkhw.py が作業用のディレクトリに書いた OPL2 の試験パッチを書き換え、CY の位相の定数（Nuked-OPL3 の 080h か、
+"""FMEngineTest の mkhw.py が作業用のディレクトリに書いた OPL2 の試験パッチを書き換え、CY の位相の定数（Nuked-OPL3 の 080h か、
 MAME・ymfm の 100h か）を見分ける打を鳴らすパッチにする。
 
     py mkcyws.py <作業用のディレクトリ>/patches/opl2.json

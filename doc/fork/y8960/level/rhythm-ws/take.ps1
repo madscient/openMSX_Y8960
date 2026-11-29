@@ -1,4 +1,4 @@
-# One take of a FitomHwIF hwtest suite with a recording around it.
+# One take of an FMEngineTest hwtest suite with a recording around it.
 #
 #   powershell -ExecutionPolicy Bypass -File take.ps1 -RunDir <mkhw run dir> -Suite suite_hw_<NAME>.json `
 #       [-ResetSuite suite_reset_<NAME>.json] -OutDir <dir> -Recorder <path to ../tones-mga.ps1> [-Device 1]

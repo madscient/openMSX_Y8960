@@ -50,7 +50,7 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `tests/sysctrl.tcl` | System Controller (40h-42h) の識別の回帰テスト |
 | `level/tones.txt` | 音源どうしの音量比を測る音列。実機と openMSX で同じものを流す |
 | `level/tones.tcl` | 上記を openMSX で流して WAV に録る |
-| `level/tones-mga.ps1` | 上記を実機のカートリッジで MGA から流し、オーディオインターフェースで録る |
+| `level/tones-mga.ps1` | 上記を実機のカートリッジで MGA から流し、オーディオインターフェースで録る。FMEngineTest の `dev/hwtest/mkhw.py` が、録音の道具の素性を書くためにこのパスを指している。動かすときは FMEngineTest に知らせる |
 | `level/tone-levels.py` | 2 つの録音を区間ごとに比べ、`<volume>` の案を出す。区間どうしの差も出す |
 | `level/rhythm.txt` | OPL2 のリズム音（BD・SD・TOM）と、同じ音色の楽音の大きさを比べる音列 |
 | `level/opll-rhythm.txt` | OPLL のリズム音と ch1 の楽音の大きさを比べる音列 |
@@ -59,22 +59,22 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `level/pan9-levels.py` | 上記の録音から、区間ごとに左に寄った ch が仕様どおりかを判定する |
 | `level/ssg-polarity.txt` | SSG の極性（SCC・OPLL・OPL2 との向きの関係）と、ミキサーの音量・定位を書き換えた瞬間の段差を測る音列。実機と openMSX で同じものを流す |
 | `level/ssg-polarity.py` | 上記の録音どうしを比べ、極性の判定と段差の表を出す |
-| `level/rhythm-ws/mkws.py` | FitomHwIF の試験パッチを、リズム音の 6 スロットの波形を変えながら 5 つのリズム音を鳴らすものに書き換える |
+| `level/rhythm-ws/mkws.py` | FMEngineTest の試験パッチを、リズム音の 6 スロットの波形を変えながら 5 つのリズム音を鳴らすものに書き換える |
 | `level/rhythm-ws/mkhh.py` | 同じく、HH だけを波形を変えながら 20 打鳴らすものに書き換える |
 | `level/rhythm-ws/mkwse.py` | 同じく、HH だけを 01h を切り替えながら 16 打鳴らすものに書き換える |
 | `level/rhythm-ws/mkcon.py` | 同じく、HH の打ごとに C7h（HH・SD のチャンネルの CON）を切り替え、間に TT を挟むものに書き換える |
 | `level/rhythm-ws/mkfb.py` | 同じく、FB を 0 と 7 で切り替えて、旋律の ch0（対照）・TT・HH を鳴らすものに書き換える |
 | `level/rhythm-ws/anaws.py`・`anahh.py`・`anawse.py`・`anacon.py`・`anafb.py` | 上記 5 つの録音を測り、録る前に決めた基準で判定する |
 | `level/rhythm-ws/synthws.py`・`synthhh.py`・`synthwse.py`・`synthcon.py`・`synthfb.py` | 上記の判定器の判別力を見るための合成の録音を作る |
-| `level/rhythm-ws/take.ps1` | FitomHwIF の試験を 1 回流し、その前後を録る |
+| `level/rhythm-ws/take.ps1` | FMEngineTest の試験を 1 回流し、その前後を録る |
 | `level/rhythm-ws/listen.py` | 録音の抜き出しを 1 本の WAV につなぐ（人が聞き比べるため） |
-| `level/rhythm-ws/mkcyws.py` | FitomHwIF の試験パッチを、CY の位相の定数（080h か 100h か）を見分ける打（波形 0・3・2 の CY と、波形 3 の SD）に書き換える。`--tones` で同じ打を openMSX の音列に |
+| `level/rhythm-ws/mkcyws.py` | FMEngineTest の試験パッチを、CY の位相の定数（080h か 100h か）を見分ける打（波形 0・3・2 の CY と、波形 3 の SD）に書き換える。`--tones` で同じ打を openMSX の音列に |
 | `level/rhythm-ws/anacyws.py` | 上記の録音を測り、録る前に決めた基準で判定する |
 | `level/rhythm-ws/synthcyws.py` | 上記の判定器の判別力を見るための合成の録音を作る |
-| `level/rhythm-ws/mkbd.py` | FitomHwIF の試験パッチを、リズム時の BD を C6h の CON 0・1 で鳴らし、旋律の ch0 を対照に置く打に書き換える。`--tones` で同じ打を openMSX の音列に |
+| `level/rhythm-ws/mkbd.py` | FMEngineTest の試験パッチを、リズム時の BD を C6h の CON 0・1 で鳴らし、旋律の ch0 を対照に置く打に書き換える。`--tones` で同じ打を openMSX の音列に |
 | `level/rhythm-ws/anabd.py` | 上記の録音を測り、録る前に決めた基準で判定する |
 | `level/rhythm-ws/synthbd.py` | 上記の判定器の判別力を見るための合成の録音を作る |
-| `level/rhythm-ws/mkleak.py` | FitomHwIF の試験パッチを、電源投入の直後にリズムを有効にし、HH・SD・TT・CY を 1 スロットずつ黙らせる並びに書き換える |
+| `level/rhythm-ws/mkleak.py` | FMEngineTest の試験パッチを、電源投入の直後にリズムを有効にし、HH・SD・TT・CY を 1 スロットずつ黙らせる並びに書き換える |
 | `level/rhythm-ws/analeak.py` | 上記の録音を測り、雑音がどのスロットから出るかを、録る前に決めた基準で判定する |
 | `level/rhythm-ws/mkslots.py` | 同じく、ch0〜8 に鍵を押さずに F-Num を入れる並びに書き換える |
 | `level/rhythm-ws/anaslots.py` | 上記の録音を測り、鍵を押さずに鳴る位置にあるスロットを、録る前に決めた基準で判定する |
@@ -325,11 +325,11 @@ py doc/fork/y8960/level/adpcm-tones.py --target MSXAUDIO "$OUT/adpcm-y8950.txt"
 OPL2 の波形選択（E0h-F5h、01h の b5）がリズム音に掛かるかを、実物の YM3812 と Y8960 で測る道具が `level/rhythm-ws/` にある。
 回帰テストではない。結果と経緯は `implementation-plan.md` の §8 の 2026-11-14 (8)・(9)。
 
-実機に流すのは FitomHwIF の `dev/hwtest` の仕組み（`mkhw.py` と FMEngineTest）。`mkhw.py` で作業用のディレクトリを作り、
-そのパッチをここの道具で書き換えてから流す。
+実機に流すのは FMEngineTest の `dev/hwtest` の仕組み（`mkhw.py` と FMEngineTest。チップへ書くプラグインは隣の FitomHwIF から取る）。
+`mkhw.py` で作業用のディレクトリを作り、そのパッチをここの道具で書き換えてから流す。
 
 ```sh
-# 作業用のディレクトリを作る（FitomHwIF の dev/hwtest で）。YM3812 は SPFM Light の台、Y8960 は MGA
+# 作業用のディレクトリを作る（FMEngineTest の dev/hwtest で）。YM3812 は SPFM Light の台、Y8960 は MGA
 py mkhw.py <RUN> --port COMn --interface SPFM_LIGHT --module RE1-YM3812_3526 --lead-ms 3000
 py mkhw.py <RUN> --port COMn --cartridge Y8960 --chip OPL2EX --lead-ms 3000
 # パッチを書き換える（Y8960 は opl2ex.json）。mkhh.py・mkwse.py も同じ形

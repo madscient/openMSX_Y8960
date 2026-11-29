@@ -1,4 +1,4 @@
-"""FitomHwIF の mkhw.py が作業用のディレクトリに書いた Y8950 / OPL2 の試験パッチを書き換え、リズム音の SD・CY・HH の
+"""FMEngineTest の mkhw.py が作業用のディレクトリに書いた Y8950 / OPL2 の試験パッチを書き換え、リズム音の SD・CY・HH の
 作り方を見分ける 12 打（rhymodel.HITS。6 打 × 2 巡）を鳴らすパッチにする。
 
     py mkform.py <作業用のディレクトリ>/patches/y8950.json      （OPL2 なら opl2.json）
