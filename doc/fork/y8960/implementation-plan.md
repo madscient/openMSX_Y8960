@@ -1516,6 +1516,14 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
   - **確認済み**: 指す先 3 つのファイル数と合計の大きさ（18296 本・463247845 バイト、1 本・65536 バイト、1205 本・331440682 バイト）は、
     ジャンクションを外す前、外した後、`git worktree remove` の後の 3 回で同じ。`git worktree list` は本体だけ。枝は `git branch -d` で消えた（`main` に入っている）
   - 手元に残る `origin/y8960-fixes` の追跡用の参照（origin では消えている）は、合意の外なので残した
+- 直しとこの記録を `02e181f93` でコミットした。push の前の点検で 5（上流のファイルへの変更）が NG になった。(64) で一覧から外した
+  `Y8960Cartridge.cc` と `Y8950Adpcm.cc` が「一覧に無いのに変更されている」と出た
+  - 原因は、このマシンの `upstream/master` が `6bef9c9af` のままで、#2320 のマージ `fcf77ffcf` を含んでいなかったこと。点検は `main` と
+    `upstream/master` の分岐点と比べるので、分岐点が #2320 より前になり、2 本が差に数えられた。(64) の取り込みは別のマシンでのことで、
+    このマシンでは upstream を取っていなかった
+  - `git fetch --no-tags upstream master` で取った（タグの数は 5 のまま）。`upstream/master` は `bda8b0520`（2026-11-28）、分岐点は
+    `fcf77ffcf` になり、点検は全項目 OK
+  - `main` に無い upstream のコミットが 40 本ある（**確認済み**: `git rev-list --count main..upstream/master`）。取り込むかはユーザーに聞く
 
 ### 2026-11-24 (64) — #2320 がマージされた。upstream の `fcf77ffcf` を `main` にマージで取り込み、先に持っていた直しの差が消えた
 
