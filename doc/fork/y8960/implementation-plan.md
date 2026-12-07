@@ -1549,7 +1549,23 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
   `BlipBuffer` も同じ漏れを持つこと、名前を `KEYCLICK` と `PCM` に寄せること、MO/RO は blueMSX では変えないこと（emu2413 は
   楽音の側が反転していて、楽音とリズムはもう逆相、という向こうの読み）が来た。向こうの SL=0 の件（IKAOPLL は SL の高さで減衰の段を
   足さず、emu2413 系は DR が速いと 1〜2 段下がる）は、こちらの OPLLEX のコア（`YM2413NukeYKT`）では読んでいない
-- `upstream-touched.txt` に `Y8960Cartridge.cc` と `.hh` を足し、`doc/fork/README.md` の「上流と同じ」を直した。上流に出すかは聞く
+- `upstream-touched.txt` に `Y8960Cartridge.cc` と `.hh` を足し、`doc/fork/README.md` の「上流と同じ」を直した
+- ここまでを `main` に push した（`99eaa15aa`・`a6fba18cf`。ユーザーの言葉「終わったらコミットしてpush」）
+- **上流に PR #2362 を出した**（ユーザーの言葉「上流にPR出して」。https://github.com/openMSX/openMSX/pull/2362 ）
+  - 枝 `y8960-v0919`（origin）。upstream/master の `d58df4c14` の上に、`99eaa15aa` と同じ中身のコミット `84cdd2cda` 1 本
+    （**確認済み**: `git patch-id` が一致）。上流に出すので `Co-Authored-By` を外した。上流は `bda8b0520` から 33 本進んでいたが、
+    `Y8960Cartridge.cc/.hh` には触れていない
+  - 文面はユーザーに見せて承認を得た（AskUserQuestion）。承認の後に 1 か所だけ足した: 「このコミットの有無で比べて、ほかの録音は
+    変わらない」は `bda8b0520` の上で比べた結果なので、その土台を書き添えた
+  - 枝を組んだ（**確認済み**）: 終了コード 0、0 エラー、16 分 54 秒。上流の変更でほぼ全体を組み直した。警告は 77 件で、出所は上流の
+    ファイル（`freetype_utils.hh`・`one_of.hh`・`hash_set.hh`・`YM2608.cc`・`Keyboard.cc`・`ImGuiSettings.cc`）だけ。
+    この exe は `derived/pk1208/pr/`。`derived/x64-VC-Release/install/` の exe は今この枝のもので、`main` のものではない
+  - 枝の exe で `runall.sh` を回した（**確認済み**。`share/` は枝の作業ツリーから）: まとめは `main` の変更後の exe と同じ。
+    システム ROM のある環境での `-testconfig` は 7 構成とも 0
+  - 録音は `main` の変更後と比べて 33 本がバイトで違う。整数の標本のずれでは一致せず、波形の端の急な SCC で差が大きい。上流の
+    33 本のどれかで、録音の始まる位置が標本の間でずれた形に見える（**推測**: ずらすと差が振幅より十分小さくなる録音が多いこと
+    から。どのコミットかは分けていない。候補は音の流し方を変えた `15a0a3930` と `a719a4ed2`）。このコミットの効き方の比べは
+    `bda8b0520` の上のものだけで、新しい土台の上の「このコミットの無い版」は組んでいない
 ### 2026-11-30 (67) — upstream の `bda8b0520` を `main` にマージで取り込んだ。Y8960 の録音の差は 1 以内で、`f-opm` は left_only を最終ミックスで録る形に直した
 
 ユーザーの言葉（言葉どおり）:「取り込んで」。ビルドの間に「僕はもう寝るので終わったらpushしておいて。おやすみクロコ。」
