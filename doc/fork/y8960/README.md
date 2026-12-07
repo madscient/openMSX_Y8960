@@ -48,6 +48,12 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `tests/opl2-read.tcl` | OPL2 のデータポート (C1h) が 0Fh 以外を FFh で読むことと、ADPCM の PCM_BSY の回帰テスト |
 | `tests/timer-regs.tcl` | MSX-TIMER のレジスタ 3 と B3h の選択の回帰テスト |
 | `tests/sysctrl.tcl` | System Controller (40h-42h) の識別の回帰テスト |
+| `tests/pcm-keyclick.tcl` | turboR PCM（A4h/A5h）と 1 ビット音（AAh/ABh）の回帰テスト。SSG の 1ch との大きさの比、ダブルバッファの区切り、ミュート、SEL、マスター音量、ABh のビット操作とモード設定。WAV と書き込みの時刻を書き出す |
+| `tests/check-pcm-keyclick.py` | 上記の判定 |
+| `tests/pcm-state.tcl` | turboR PCM と 1 ビット音の状態がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
+| `tests/check-pcm-state.py` | 上記の読み込みの回の判定。`v1` を付けると、PCM と 1 ビット音を持たない版で保存したものを読んだ回として見る |
+| `tests/opll-rhythm-phase.tcl` | OPLL の楽音とリズム音を逆相で混ぜることの回帰テスト。チャンネルの録音と最終ミックスを同時に録る |
+| `tests/check-opll-rhythm-phase.py` | 上記の判定。相関の符号を見る |
 | `level/tones.txt` | 音源どうしの音量比を測る音列。実機と openMSX で同じものを流す |
 | `level/tones.tcl` | 上記を openMSX で流して WAV に録る |
 | `level/tones-mga.ps1` | 上記を実機のカートリッジで MGA から流し、オーディオインターフェースで録る。FMEngineTest の `dev/hwtest/mkhw.py` が、録音の道具の素性を書くためにこのパスを指している。動かすときは FMEngineTest に知らせる |

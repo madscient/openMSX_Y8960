@@ -27,6 +27,9 @@ chk f-adpcm-play    py "$T/check-adpcm-play.py"    "$O/f-adpcm-play"
 chk f-opl2-waveform py "$T/check-opl2-waveform.py" "$O/f-opl2-waveform"
 chk f-mixer-volume  py "$T/check-mixer-volume.py"  "$O/f-mixer-volume"
 chk f-opm           py "$T/check-opm.py"           "$O/f-opm"
+chk f-pcm-keyclick  py "$T/check-pcm-keyclick.py"  "$O/f-pcm-keyclick"
+chk f-pcm-state     py "$T/check-pcm-state.py"     "$O/f-pcm-state-load"
+chk f-opll-rhythm-phase py "$T/check-opll-rhythm-phase.py" "$O/f-opll-rhythm-phase"
 echo "-- savestates"
 for w in opll opl2; do
 	for e in 0 1; do

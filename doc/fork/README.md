@@ -35,8 +35,9 @@ unofficial fork である。ここには upstream に存在しない、このフ
 | ライセンス | GPL-2.0-only（upstream と同じ） |
 
 upstream のファイルで変更しているのは、ルートの `README` と `.gitattributes`
-（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）だけ。
-コードとビルド定義は upstream と同じ。一覧は `upstream-touched.txt`。
+（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）、それに Y8960 の新しい版への追従を
+上流より先に持つ `src/memory/Y8960Cartridge.cc` と `Y8960Cartridge.hh`。ほかのコードとビルド定義は upstream と同じ。
+一覧は `upstream-touched.txt`。
 
 ### 追従はマージで行う
 
@@ -103,6 +104,8 @@ upstream の `RELEASE_xx_x` は annotated タグで、ローカルに在ると `
 実装は upstream のもの。ROM 種別 `Y8960Cartridge`（`src/memory/Y8960Cartridge.{hh,cc}`）が
 マッパー、SCC、ミキサー、各音源、MSX-TIMER、System Controller を持ち、OPLL は `YM2413` の
 `Type::Y8960`（`src/sound/YM2413NukeYKT.*`）を使う。拡張は `share/extensions/HRA_Y8960.xml`。
+このフォークの `main` は、そこに Y8960 の v0.9.18 と v0.9.19 の分（OPLL のリズムの逆相、turboR PCM、
+1 ビット音）を足している（`y8960/implementation-plan.md` §8 の (68)）。
 
 フォーク独自の実装（音源ごとのデバイスと ROM 種別 `Y8960`）は、upstream を取り込んだ
 マージ `ff829bc46` の 1 番目の親 `5b23a057b` までの `main` にある。外から見える違い:
