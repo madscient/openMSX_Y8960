@@ -1512,7 +1512,15 @@ force-push する
   除いて 12 件で、`Y8960Cartridge` からは 0 件。ログは `derived/build-20261209-main-pcm.log`
 - `main` の exe で回帰の全体を回した（**確認済み**。`share/` と C-BIOS は `main` のもの。作業ディレクトリは `derived/pc1209m/`）: まとめは
   枝の exe のものと同じ
-- **このあと**: PR への force-push、`Pcm` の指摘への返信、説明文の判別力の文の差し替え。文面をユーザーに見せてから
+- 出した（ユーザーの言葉「ok」。`main` の 2 本のコミットと push、force-push、返信、説明文の差し替えへの答え）:
+  - `main` に `ee200452f`（コード）と `47dbc93dd`（試験と記録）を push した
+  - `check-before-push.sh` の 5 番が、上流のファイル 68 本を「一覧に無いのに変更されている」として NG を出した。このマシンの
+    `upstream/master` が `fcf77ffcf`（11-23）のままで、基点が `main` の取り込んだ `bda8b0520` より古かった。`git fetch upstream master`
+    （タグは 7 のまま）の後は全項目 OK
+  - `y8960-v0919` を `--force-with-lease`（先端が `84cdd2cda` のときだけ）で `9774e03c8` にした。PR は 1 コミット、MERGEABLE
+  - `Pcm` の指摘に返信した（`discussion_r4854354598`）。説明文の「Each of eight deliberately broken builds」を「Each of eleven deliberate
+    breakages」に差し替えた。落ちない dacserialized は載せていない（ユーザーに示した案のまま）
+  - 上流の CI は `9774e03c8` で 12 本とも pass（**確認済み**: `gh pr checks`、実行の `head_sha`）
 
 ### 2026-12-09 (69) — #2362 に上流のレビューが来た。`Pcm` を `Schedulable` でなくす依頼と、逆相の理由の質問
 
