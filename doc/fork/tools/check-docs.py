@@ -20,6 +20,10 @@ import os
 import re
 import sys
 
+# 呼び出す check-before-push.sh の他の行は UTF-8 で出る。Windows の Python は、
+# 出力が端末でないとロケールの文字コード（日本語版では cp932）で書くので、揃える。
+sys.stdout.reconfigure(encoding="utf-8")
+
 FORK = "doc/fork"
 CTRL = {0x07, 0x08, 0x0B, 0x0C}
 
