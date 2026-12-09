@@ -159,6 +159,18 @@ echo "== 5. 上流のファイルへの変更 =="
 # 突き合わせは awk で行う。プロセス置換や comm を使うと sh の実装に依存する。
 if git rev-parse --verify -q upstream/master >/dev/null; then
 	base=$(git merge-base HEAD upstream/master)
+	# 上流を取り込んだマージの第 2 親が upstream/master から辿れなければ、手元の
+	# upstream/master は取り込んだ上流より古く、基点も古い。上流自身が変えた
+	# ファイルを数えて NG になる。別のマシンで上流を取り込んだ後に起きる。
+	# フォークの中の枝のマージにも当たるので、NG にはせず知らせるだけにする。
+	# 古い基点は余分に数える向きにしか狂わないので、OK を見逃すことはない。
+	unreached=$(git rev-list --merges --parents "$base..HEAD" | while read -r m p1 p2 rest; do
+		git merge-base --is-ancestor "$p2" upstream/master || echo "$m"
+	done)
+	if [ -n "$unreached" ]; then
+		echo "  注意: upstream/master から辿れない第 2 親を持つマージが $(echo "$unreached" | wc -l | tr -d ' ') 件ある（$(echo "$unreached" | head -1 | cut -c1-9) など）"
+		echo "        上流を取り込んだマージなら、手元の upstream/master が古い。git fetch upstream master の後に点検し直す"
+	fi
 	expected=$(sed 's/#.*//' doc/fork/upstream-touched.txt | awk 'NF {print $1}' | sort)
 	actual=$(git diff --name-status "$base" | awk '$1 == "M" {print $2}' | sort)
 	if [ "$expected" = "$actual" ]; then
