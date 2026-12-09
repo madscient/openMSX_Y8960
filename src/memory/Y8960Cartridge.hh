@@ -177,7 +177,7 @@ private:
 	  * Bit 0 is the other way around than in MSXTurboRPCM; this is how the
 	  * cartridge has it.
 	  */
-	class Pcm final : public Schedulable
+	class Pcm
 	{
 	public:
 		Pcm(const DeviceConfig& config, const std::string& name);
@@ -188,17 +188,23 @@ private:
 
 		template<typename Archive>
 		void serialize(Archive& ar, unsigned version);
+		// The DAC isn't in the savestate: after loading, this puts the
+		// output on it again.
+		void restoreDac(EmuTime time);
 
 	private:
-		void executeUntil(EmuTime time) override;
 		void sync(EmuTime time);
 		void update(EmuTime time);
-		[[nodiscard]] int output() const;
+		[[nodiscard]] int16_t level(uint8_t value) const;
 
 		DACSound16S dac;
 		// 1364 clocks of the cartridge's 21.47727MHz, so 15746Hz, where
 		// MSXTurboRPCM has 15700Hz
 		Clock<3579545 * 6, 1364> clock{EmuTime::zero()};
+		// The level the double buffer takes at the next tick is written to
+		// the DAC ahead. Until then, when that is and the level before it.
+		EmuTime aheadTime = EmuTime::zero();
+		int16_t aheadFrom = 0;
 		uint8_t sample = 127;   // port 0, the first stage of the double buffer
 		uint8_t buffered = 127; // the second stage
 		uint8_t control = 0;

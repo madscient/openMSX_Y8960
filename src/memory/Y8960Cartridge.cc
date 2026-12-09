@@ -733,18 +733,16 @@ void Y8960Cartridge::writeSwitchedIO(uint16_t port, uint8_t value, EmuTime /*tim
 
 
 Y8960Cartridge::Pcm::Pcm(const DeviceConfig& config, const std::string& name)
-	: Schedulable(config.getMotherBoard().getScheduler())
-	, dac(name, "Y8960 turboR PCM", config)
+	: dac(name, "Y8960 turboR PCM", config)
 {
 }
 
 void Y8960Cartridge::Pcm::reset(EmuTime time)
 {
-	removeSyncPoint();
 	clock.reset(time);
 	sample = buffered = 127;
 	control = 0;
-	dac.reset(time);
+	update(time);
 }
 
 void Y8960Cartridge::Pcm::writePort(bool port, uint8_t value, EmuTime time)
@@ -769,24 +767,35 @@ void Y8960Cartridge::Pcm::sync(EmuTime time)
 	}
 }
 
+// As in MSXTurboRPCM, the double buffer's next level is written to the DAC at
+// the next tick, ahead of time. The DAC adds the difference to the value
+// written last; when the output changes before that tick, writing the level
+// from before it at the same tick takes the write ahead back.
 void Y8960Cartridge::Pcm::update(EmuTime time)
 {
-	dac.writeDAC(narrow<int16_t>(output() * PCM_FACTOR), time);
-	removeSyncPoint();
-	if (buffered != sample) setSyncPoint(clock.getFastAdd(1));
+	if (aheadTime > time) dac.writeDAC(aheadFrom, aheadTime);
+	aheadTime = EmuTime::zero();
+
+	auto now = level((control & 0x01) ? sample : buffered);
+	auto next = level(sample);
+	dac.writeDAC(now, time);
+	if (next != now) {
+		aheadTime = clock.getFastAdd(1);
+		aheadFrom = now;
+		dac.writeDAC(next, aheadTime);
+	}
 }
 
-int Y8960Cartridge::Pcm::output() const
+int16_t Y8960Cartridge::Pcm::level(uint8_t value) const
 {
 	if (!(control & 0x02)) return 0; // muted
 	// The cartridge leaves the input unconnected and means it to be silent.
 	// Its hardware puts out 127 for it, a DC level, which isn't emulated.
 	if (control & 0x08) return 0;
-	auto value = (control & 0x01) ? sample : buffered;
-	return 127 - int(value);
+	return narrow<int16_t>((127 - int(value)) * PCM_FACTOR);
 }
 
-void Y8960Cartridge::Pcm::executeUntil(EmuTime time)
+void Y8960Cartridge::Pcm::restoreDac(EmuTime time)
 {
 	sync(time);
 	update(time);
@@ -795,9 +804,7 @@ void Y8960Cartridge::Pcm::executeUntil(EmuTime time)
 template<typename Archive>
 void Y8960Cartridge::Pcm::serialize(Archive& ar, unsigned /*version*/)
 {
-	ar.template serializeBase<Schedulable>(*this);
-	ar.serialize("dac",      dac,
-	             "clock",    clock,
+	ar.serialize("clock",    clock,
 	             "sample",   sample,
 	             "buffered", buffered,
 	             "control",  control);
@@ -1045,6 +1052,9 @@ void Y8960Cartridge::serialize(Archive& ar, unsigned version)
 		ar.serialize("pcm",        pcm,
 		             "keyclick",   keyclick,
 		             "keyclickOn", keyclickOn);
+		if constexpr (Archive::IS_LOADER) {
+			pcm.restoreDac(getCurrentTime());
+		}
 	}
 	if constexpr (Archive::IS_LOADER) {
 		// the sound devices don't keep their software volume and channel
