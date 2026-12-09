@@ -109,6 +109,7 @@ def pulses(name):
     x = a[:, 0]
     marker = None
     times = []
+    mutes = []
     with open(f"{OUT}/{name}.txt") as f:
         for line in f:
             kind, t = line.split()
@@ -116,6 +117,8 @@ def pulses(name):
                 marker = float(t)
             elif kind == 'pulse':
                 times.append(float(t))
+            elif kind == 'mute':
+                mutes.append(float(t))
     # DAC は直流を漏らす（時定数は約 12ms）ので、目印の高さは立ち上がりの直後で取り、
     # パルスの面積は前後の基準線を直線で引いてから取る
     top = int(np.argmax(x > 0.5 * x.max()))
@@ -138,10 +141,10 @@ def pulses(name):
         # 重心を、書き込みと同じ時刻の軸で
         n = np.arange(lo, hi)
         centres.append(((n * seg).sum() / seg.sum() - edge) / rate + marker if seg.sum() != 0 else math.nan)
-    return np.array(times), np.array(widths), np.array(centres), len(times)
+    return np.array(times), np.array(widths), np.array(centres), len(times), np.array(mutes)
 
 
-times, widths, centres, n = pulses('pulses_single')
+times, widths, centres, n, _ = pulses('pulses_single')
 check('pulses_single count', n == 200, f"{n} pulses")
 err = np.abs(widths / (TICK / 2) - 1)
 check('pulses_single half a tick wide', err.max() < 0.05,
@@ -153,7 +156,7 @@ spread = np.abs(centres - (times + TICK / 4) - zero).max()
 check('pulses_single sit where they were written', spread < 1e-6,
       f"centre - (write + quarter tick) {zero * 1e6:+.2f} us, spread {spread * 1e6:.2f} us")
 
-times, widths, centres, n = pulses('pulses_double')
+times, widths, centres, n, _ = pulses('pulses_double')
 check('pulses_double count', n == 200, f"{n} pulses")
 kept = widths > 0.5 * TICK
 
@@ -196,6 +199,23 @@ check('pulses_double kept pulses sit from tick to tick', len(off) > 0 and np.abs
 miss_tr, _ = fit(TICK_TR)
 check('the pattern tells the period apart (228 clocks of 3.579545MHz must not fit)', miss_tr > 0,
       f"{miss_tr} misses")
+
+# ミュートの前に区切りが来たときだけ、区切りからミュートまでのパルスが出る。区切りの位相は
+# pulses_double で求めたもの（同じ起動の中なので、区切りはリセットから同じに回っている）
+m_times, m_widths, _, m_n, m_mutes = pulses('pulses_mute')
+check('pulses_mute count', m_n == 200 and len(m_mutes) == m_n, f"{m_n} pulses, {len(m_mutes)} mutes")
+check('pulses_mute no negative pulse', m_widths.min() > -0.05 * TICK,
+      f"narrowest {m_widths.min() * 1e6:+.2f} us")
+if len(m_mutes) == m_n and phase is not None:
+    m_tick = phase + (np.floor((m_times - phase) / TICK) + 1) * TICK
+    want_w = np.where(m_tick <= m_mutes, m_mutes - m_tick, 0.0)
+    near = (np.abs(m_tick - m_times) < 1e-6) | (np.abs(m_tick - m_mutes) < 1e-6)
+    err = np.abs(m_widths - want_w)[~near]
+    check('pulses_mute from the tick to the mute, or none', err.max() < 0.05 * TICK,
+          f"largest error {err.max() * 1e6:.2f} us over {len(err)} pulses ({near.sum()} too near a tick to tell)")
+    wide = int((want_w > 0.1 * TICK).sum())
+    check('pulses_mute has pulses and gaps to tell apart', 0 < wide < m_n,
+          f"{wide} of {m_n} should be wider than a tenth of a tick")
 
 print('RESULT', 'ALL PASS' if failed == 0 else f'FAILED {failed}')
 sys.exit(1 if failed else 0)

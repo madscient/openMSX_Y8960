@@ -26,6 +26,12 @@
 #     目印と各パルスを書いた時刻を同じ名前の .txt に出す。
 #     シングルバッファでは幅が区切りの半分のパルスがそのまま出る。ダブルバッファでは、
 #     2 つの書き込みの間に区切りが来たときだけ、幅が区切り 1 つのパルスが出る。
+#   pulses_mute
+#     A5h=02h で、A4h に 00h を書き、区切りの半分後に A5h=00h（ミュート）にする。0.3ms 後に
+#     A4h に 7Fh を、さらに 0.3ms 後に A5h=02h を書いて戻す。間隔と回数は上と同じ。ミュートの
+#     時刻も .txt に出す。ミュートの前に区切りが来たときだけ、区切りからミュートまでの幅の
+#     パルスが出る。区切りを待つ値を DAC に先に書く実装が、ミュートで先の書き込みを打ち消し
+#     損ねると、ミュートから区切りまでの負のパルスになる
 #
 # 本体の PPI のキークリック（keyclick）は音量を 0 にしておく。AAh と ABh への書き込みは
 # 本体の PPI にも届く。ABh=82h は本体の PPI のスロットの選択（ポート A）も 0 にするので、
@@ -120,8 +126,11 @@ set PULSE_INTERVAL 0.0010137
 # 録音の位置合わせと物差しに、先にシングルバッファで 1ms の目印のパルスを出す。
 # 判定は目印の立ち上がりで位置を、高さで振幅を取る（ダブルバッファの回は、モードを
 # 切り替えた後に目印の後ろが区切り 1 つぶんまで延びることがある）。
-proc pulses {name control} {
+set MUTE_WAIT 0.0003
+
+proc pulses {name control {mute 0}} {
 	set ::pl_control $control
+	set ::pl_mute $mute
 	io 0xA5 0x03
 	io 0xA4 0x7F
 	set ::pl_log [open "$::OUT/$name.txt" w]
@@ -141,13 +150,28 @@ proc pl_tick {} {
 	io 0xA4 0x00
 	puts $::pl_log "pulse [machine_info time]"
 	after time [expr {$::TICK / 2.0}] {
-		io 0xA4 0x7F
-		incr ::pl_i
-		if {$::pl_i < $::PULSES} {
-			after time [expr {$::PULSE_INTERVAL - $::TICK / 2.0}] pl_tick
+		if {$::pl_mute} {
+			io 0xA5 0x00
+			puts $::pl_log "mute [machine_info time]"
+			after time $::MUTE_WAIT {
+				io 0xA4 0x7F
+				after time $::MUTE_WAIT {
+					io 0xA5 $::pl_control
+					pl_next [expr {$::PULSE_INTERVAL - $::TICK / 2.0 - 2 * $::MUTE_WAIT}]
+				}
+			}
 		} else {
-			after time 0.01 pl_end
+			io 0xA4 0x7F
+			pl_next [expr {$::PULSE_INTERVAL - $::TICK / 2.0}]
 		}
+	}
+}
+proc pl_next {wait} {
+	incr ::pl_i
+	if {$::pl_i < $::PULSES} {
+		after time $wait pl_tick
+	} else {
+		after time 0.01 pl_end
 	}
 }
 proc pl_end {} {
@@ -184,6 +208,7 @@ step mem_write 0x7FFE 0x80
 step key_off
 step pulses pulses_single 0x03
 step pulses pulses_double 0x02
+step pulses pulses_mute 0x02 1
 
 # 'step' に積んだうち、自分で次を呼ばないもの（io、mem_write、key_off）は、ここで続けて呼ぶ
 proc wrap {} {

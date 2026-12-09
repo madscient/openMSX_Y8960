@@ -48,7 +48,7 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `tests/opl2-read.tcl` | OPL2 のデータポート (C1h) が 0Fh 以外を FFh で読むことと、ADPCM の PCM_BSY の回帰テスト |
 | `tests/timer-regs.tcl` | MSX-TIMER のレジスタ 3 と B3h の選択の回帰テスト |
 | `tests/sysctrl.tcl` | System Controller (40h-42h) の識別の回帰テスト |
-| `tests/pcm-keyclick.tcl` | turboR PCM（A4h/A5h）と 1 ビット音（AAh/ABh）の回帰テスト。SSG の 1ch との大きさの比、ダブルバッファの区切り、ミュート、SEL、マスター音量、ABh のビット操作とモード設定。WAV と書き込みの時刻を書き出す |
+| `tests/pcm-keyclick.tcl` | turboR PCM（A4h/A5h）と 1 ビット音（AAh/ABh）の回帰テスト。SSG の 1ch との大きさの比、ダブルバッファの区切り、区切りを待つ間のミュート、ミュート、SEL、マスター音量、ABh のビット操作とモード設定。WAV と書き込みの時刻を書き出す |
 | `tests/check-pcm-keyclick.py` | 上記の判定 |
 | `tests/pcm-state.tcl` | turboR PCM と 1 ビット音の状態がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
 | `tests/check-pcm-state.py` | 上記の読み込みの回の判定。`v1` を付けると、PCM と 1 ビット音を持たない版で保存したものを読んだ回として見る |
