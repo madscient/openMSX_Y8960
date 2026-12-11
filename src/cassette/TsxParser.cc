@@ -52,10 +52,12 @@ TsxParser::TsxParser(std::span<const uint8_t> file)
 		error("Invalid TSX header");
 	}
 
-	// Check version >= 1.21
+	// Accept every 1.xx version. Tools such as MAKETSX write 1.13 in
+	// files that only use block types we support; an unsupported block
+	// is still reported when we get to it.
 	if (auto version = Endian::read_UA_B16(get<uint8_t>(2).data());
-	    version < 0x0115) {
-		error("TSX version below 1.21");
+	    (version >> 8) != 1) {
+		error("Unsupported TSX version (only 1.xx)");
 	}
 
 	while (!buf.empty()) {
@@ -99,7 +101,7 @@ TsxParser::TsxParser(std::span<const uint8_t> file)
 			processBlock4B(get<Block4B>());
 			break;
 		case B5A_GLUE_BLOCK:
-			get<uint8_t>(10); // skip (ignore) this block
+			get<uint8_t>(9); // skip (ignore) this block: "XTape!", 0x1A, major, minor
 			break;
 		case B14_PURE_DATA:
 		case B18_CSW_RECORDING:

@@ -110,6 +110,47 @@ unsigned DirAsDSK::findFirstFreeCluster()
 	return findNextFreeCluster(FIRST_CLUSTER - 1);
 }
 
+unsigned DirAsDSK::countFreeClusters()
+{
+	unsigned count = 0;
+	for (unsigned cluster = findFirstFreeCluster(); cluster < maxCluster;
+	     cluster = findNextFreeCluster(cluster)) {
+		++count;
+	}
+	return count;
+}
+
+// The number of different clusters in the FAT chain starting at 'cluster' (0
+// for an invalid start cluster). Like importHostFile() when it reuses the
+// chain, it stops at an invalid link and at a cluster that is already in the
+// chain (a cycle in a corrupt FAT).
+unsigned DirAsDSK::countClustersInChain(unsigned cluster)
+{
+	std::vector<bool> inChain(maxCluster, false);
+	unsigned count = 0;
+	while ((FIRST_CLUSTER <= cluster) && (cluster < maxCluster) && !inChain[cluster]) {
+		inChain[cluster] = true;
+		++count;
+		cluster = readFAT(cluster);
+	}
+	return count;
+}
+
+unsigned DirAsDSK::clustersForSize(size_t size) const
+{
+	auto clusterSize = sectorsPerCluster * SECTOR_SIZE;
+	return narrow<unsigned>((size + clusterSize - 1) / clusterSize);
+}
+
+// Remember that this host file is not on the virtual disk. Returns true when
+// that's new (in this sync and the previous one), i.e. when a warning should be
+// printed.
+bool DirAsDSK::addNotImported(const std::string& hostName)
+{
+	bool inserted = notImported.insert(hostName).second;
+	return inserted && !prevNotImported.contains(hostName);
+}
+
 // Throws when there are no more free clusters.
 unsigned DirAsDSK::getFreeCluster()
 {
@@ -425,6 +466,9 @@ void DirAsDSK::readSectorImpl(size_t sector, SectorBuffer& buf)
 
 void DirAsDSK::syncWithHost()
 {
+	std::swap(prevNotImported, notImported);
+	notImported.clear();
+
 	// Check for removed host files. This frees up space in the virtual
 	// disk. Do this first because otherwise later actions may fail (run
 	// out of virtual disk space) for no good reason.
@@ -574,22 +618,26 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 	assert(!(msxDir(dirIndex).attrib & MSXDirEntry::Attrib::DIRECTORY));
 	assert(mapDirs.contains(dirIndex));
 
+	// Only import complete files: a truncated file is useless on the MSX,
+	// and if the MSX writes to it, the truncated content is written back
+	// to the host file. So remove a file that doesn't fit (anymore) from
+	// the virtual disk (this doesn't touch the host file).
+	if (clustersForSize(fst.st_size) >
+	    countFreeClusters() + countClustersInChain(msxDir(dirIndex).startCluster)) {
+		const auto& hostName = mapDirs[dirIndex].hostName;
+		if (addNotImported(hostName)) {
+			cliComm.printWarning(hostName, " no longer fits on the virtual disk: "
+			                     "removed from the virtual disk (the host file is unchanged).");
+		}
+		deleteMSXFile(dirIndex);
+		return;
+	}
+
 	// Set _msx_ modification time.
 	setMSXTimeStamp(dirIndex, fst);
 
-	// Set _host_ modification time (and filesize)
-	// Note: this is the _only_ place where we update the mapDir.mtime
-	// field. We do _not_ update it when the msx writes to the file. So in
-	// case the msx does write a data sector, it writes to the correct
-	// offset in the host file, but mtime is not updated. On the next
-	// host->emu sync we will resync the full file content and only then
-	// update mtime. This may seem inefficient, but it makes sure that we
-	// never miss any file changes performed by the host. E.g. the host
-	// changed part of the file short before the msx wrote to the same
-	// file. We can never guarantee that such race-scenarios work
-	// correctly, but at least with this mtime-update convention the file
-	// content will be the same on the host and the msx side after every
-	// sync.
+	// Set _host_ modification time (and filesize). These are also updated
+	// after our own writes to the host file, see updateHostFileStat().
 	size_t hostSize = fst.st_size;
 	auto& mapDir = mapDirs[dirIndex];
 	mapDir.filesize = hostSize;
@@ -607,6 +655,8 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 
 	auto remainingSize = hostSize;
 	unsigned prevCl = 0;
+	std::vector<bool> inChain(maxCluster, false);
+	std::string failure; // non-empty: the file couldn't be imported completely
 	try {
 		File file(hostDir + mapDir.hostName,
 		          "rb"); // don't uncompress
@@ -634,6 +684,7 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 				msxDir(dirIndex).startCluster = narrow<uint16_t>(curCl);
 			}
 			prevCl = curCl;
+			inChain[curCl] = true;
 
 			// Check if we can follow the existing FAT chain or
 			// need to allocate a free cluster.
@@ -641,7 +692,8 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 				curCl = readFAT(curCl);
 				if ((curCl == EOF_FAT)      || // normal end
 				    (curCl < FIRST_CLUSTER) || // invalid
-				    (curCl >= maxCluster)) {  // invalid
+				    (curCl >= maxCluster)   || // invalid
+				    inChain[curCl]) {          // cycle (corrupt FAT)
 					// Treat invalid FAT chain the same as
 					// a normal EOF_FAT.
 					moreClustersInChain = false;
@@ -652,18 +704,19 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 			}
 		}
 		if (remainingSize != 0) {
-			cliComm.printWarning("Virtual disk image full: ",
-			                     mapDir.hostName, " truncated.");
+			// shouldn't happen, see the check above
+			failure = strCat("Virtual disk image full: ",
+			                 mapDir.hostName, " not imported.");
 		}
 	} catch (FileException& e) {
 		// Error opening or reading host file.
-		cliComm.printWarning("Error reading host file: ",
-		                     mapDir.hostName, ": ", e.getMessage(),
-		                     " Truncated file on MSX disk.");
+		failure = strCat("Error reading host file: ",
+		                 mapDir.hostName, ": ", e.getMessage(),
+		                 " Not imported.");
 	}
 
-	// In all cases (no error / image full / host read error) we need to
-	// properly terminate the FAT chain.
+	// Properly terminate the FAT chain (also in case of an error, so that
+	// deleteMSXFile() below frees the right clusters).
 	if (prevCl) {
 		writeFAT12(prevCl, EOF_FAT);
 	} else {
@@ -677,14 +730,15 @@ void DirAsDSK::importHostFile(DirIndex dirIndex, const FileOperations::Stat& fst
 		freeFATChain(curCl);
 	}
 
-	// Write (possibly truncated) file size.
-	msxDir(dirIndex).size = uint32_t(hostSize - remainingSize);
-
-	// TODO in case of an error (disk image full, or host file read error),
-	// wouldn't it be better to remove the (half imported) msx file again?
-	// Sometimes when I'm using DirAsDSK I have one file that is too big
-	// (e.g. a core file, or a vim .swp file) and that one prevents
-	// DirAsDSK from importing the other (small) files in my directory.
+	if (!failure.empty()) {
+		// Don't keep a truncated file (see above).
+		if (addNotImported(mapDir.hostName)) {
+			cliComm.printWarning(failure);
+		}
+		deleteMSXFile(dirIndex);
+		return;
+	}
+	msxDir(dirIndex).size = uint32_t(hostSize);
 }
 
 void DirAsDSK::setMSXTimeStamp(DirIndex dirIndex, const FileOperations::Stat& fst)
@@ -882,11 +936,16 @@ void DirAsDSK::addNewHostFile(const std::string& hostSubDir, const std::string& 
 		// File is already present in the virtual disk, do nothing.
 		return;
 	}
-	// TODO check for available free space on disk instead of max free space
-	if (auto diskSpace = (nofSectors - firstDataSector) * SECTOR_SIZE;
-	    narrow<size_t>(fst.st_size) > diskSpace) {
-		cliComm.printWarning("File too large: ",
-		                     hostDir, hostSubDir, hostName);
+	// Don't import a file that doesn't fit completely, see importHostFile().
+	// A full subdirectory needs one more cluster for the new entry.
+	unsigned lastDirSector = msxDirSector;
+	bool extendDir = !findFreeDirEntry(lastDirSector) &&
+	                 (lastDirSector != (firstDataSector - 1)); // (root can't be extended)
+	if (clustersForSize(fst.st_size) + (extendDir ? 1 : 0) > countFreeClusters()) {
+		if (addNotImported(hostSubDir + hostName)) {
+			cliComm.printWarning("Not enough free space on the virtual disk for ",
+			                     hostSubDir, hostName, ": not imported.");
+		}
 		return;
 	}
 
@@ -923,7 +982,9 @@ DirAsDSK::DirIndex DirAsDSK::fillMSXDirEntry(
 	}
 }
 
-DirAsDSK::DirIndex DirAsDSK::getFreeDirEntry(unsigned msxDirSector)
+// Find an unused entry in the (sub)directory starting at 'msxDirSector'.
+// If there is none, 'msxDirSector' is set to the last sector of the directory.
+std::optional<DirAsDSK::DirIndex> DirAsDSK::findFreeDirEntry(unsigned& msxDirSector)
 {
 	std::vector<bool> visited(nofSectors, false);
 	while (true) {
@@ -944,9 +1005,14 @@ DirAsDSK::DirIndex DirAsDSK::getFreeDirEntry(unsigned msxDirSector)
 			}
 		}
 		unsigned sector = nextMsxDirSector(msxDirSector);
-		if (sector == unsigned(-1)) break;
+		if (sector == unsigned(-1)) return {};
 		msxDirSector = sector;
 	}
+}
+
+DirAsDSK::DirIndex DirAsDSK::getFreeDirEntry(unsigned msxDirSector)
+{
+	if (auto dirIndex = findFreeDirEntry(msxDirSector)) return *dirIndex;
 
 	// No free space in existing directory.
 	if (msxDirSector == (firstDataSector - 1)) {
@@ -1026,8 +1092,11 @@ void DirAsDSK::writeFATSector(unsigned sector, const SectorBuffer& buf)
 
 void DirAsDSK::exportFileFromFATChange(unsigned cluster, std::span<SectorBuffer> oldFAT)
 {
-	// Get first cluster in the FAT chain that contains 'cluster'.
-	auto [startCluster, chainLength] = getChainStart(cluster);
+	// Get first cluster in the FAT chain that contains 'cluster'. Without
+	// one (a cycle), start at 'cluster' itself: the loop below then finds
+	// the cycle.
+	auto chainStart = getChainStart(cluster);
+	unsigned startCluster = chainStart ? chainStart->first : cluster;
 
 	// Copy this whole chain from FAT1 to FAT2 (so that the loop in
 	// writeFATSector() sees this part is already handled).
@@ -1035,7 +1104,11 @@ void DirAsDSK::exportFileFromFATChange(unsigned cluster, std::span<SectorBuffer>
 	unsigned tmp = startCluster;
 	while ((FIRST_CLUSTER <= tmp) && (tmp < maxCluster)) {
 		if (visited[tmp]) {
-			// detected cycle, don't export file
+			// Detected a cycle: a corrupt FAT, don't export the file.
+			cliComm.printWarning(
+				"The FAT on the virtual disk contains a cycle "
+				"(cluster ", tmp, "), the file with this chain "
+				"is not synced to the host.");
 			return;
 		}
 		visited[tmp] = true;
@@ -1052,22 +1125,35 @@ void DirAsDSK::exportFileFromFATChange(unsigned cluster, std::span<SectorBuffer>
 	}
 }
 
-std::pair<unsigned, unsigned> DirAsDSK::getChainStart(unsigned cluster)
+std::optional<std::pair<unsigned, unsigned>> DirAsDSK::getChainStart(unsigned cluster)
 {
 	// Search for the first cluster in the chain that contains 'cluster'
 	// Note: worst case (this implementation of) the search is O(N^2), but
 	// because usually FAT chains are allocated in ascending order, this
 	// search is fast O(N).
+	// Returns the first cluster and the position of 'cluster' in the chain,
+	// or nullopt when the chain contains a cycle (a corrupt FAT): then
+	// clusters in the chain have no well-defined position.
+	std::vector<bool> visited(maxCluster, false);
+	visited[cluster] = true;
 	unsigned chainLength = 0;
 	for (unsigned i = FIRST_CLUSTER; i < maxCluster; ++i) { // note: i changed in loop!
 		if (readFAT(i) == cluster) {
 			// Found a predecessor.
+			if (visited[i]) return std::nullopt;
+			visited[i] = true;
 			cluster = i;
 			++chainLength;
 			i = FIRST_CLUSTER - 1; // restart search
 		}
 	}
-	return {cluster, chainLength};
+	// The part after the original 'cluster' can also contain a cycle.
+	std::ranges::fill(visited, false);
+	for (unsigned tmp = cluster; (FIRST_CLUSTER <= tmp) && (tmp < maxCluster); tmp = readFAT(tmp)) {
+		if (visited[tmp]) return std::nullopt;
+		visited[tmp] = true;
+	}
+	return std::pair{cluster, chainLength};
 }
 
 // Generic helper function that walks over the whole MSX directory tree
@@ -1248,6 +1334,15 @@ void DirAsDSK::exportToHost(DirIndex dirIndex, DirIndex dirDirIndex)
 			hostSubDir += '/';
 		}
 		hostName = hostSubDir + msxToHostName(msxName);
+		// Don't overwrite a host file that isn't on the virtual disk
+		// (also with a name in a different case, on a case-insensitive
+		// host file system).
+		if (FileOperations::exists(hostDir + hostName) &&
+		    notImported.contains(hostName)) {
+			cliComm.printWarning("MSX file ", hostName, " not written to the host: "
+			                     "that would overwrite a host file that isn't on the virtual disk.");
+			return;
+		}
 		mapDirs[dirIndex].hostName = hostName;
 	}
 	if (msxDir(dirIndex).attrib & MSXDirEntry::Attrib::DIRECTORY) {
@@ -1301,6 +1396,19 @@ void DirAsDSK::exportToHostDir(DirIndex dirIndex, const std::string& hostName)
 	}
 }
 
+// Take over the current modification time and size of the host file. Used
+// right after we wrote to it ourselves, so that the next sync doesn't see our
+// own write as a change on the host side. Re-importing the file would lose data
+// that the MSX wrote past the size in its directory entry, which is only
+// updated later (e.g. when the MSX closes the file).
+void DirAsDSK::updateHostFileStat(MapDir& mapDir) const
+{
+	if (auto fst = FileOperations::getStat(tmpStrCat(hostDir, mapDir.hostName))) {
+		mapDir.mtime    = fst->st_mtime;
+		mapDir.filesize = fst->st_size;
+	}
+}
+
 void DirAsDSK::exportToHostFile(DirIndex dirIndex, const std::string& hostName)
 {
 	// We write a host file with length that is the minimum of:
@@ -1338,6 +1446,9 @@ void DirAsDSK::exportToHostFile(DirIndex dirIndex, const std::string& hostName)
 		cliComm.printWarning("Error while syncing host file: ",
 		                     hostName, ": ", e.getMessage());
 	}
+	// We just rewrote the complete host file, so it's in sync now, even if
+	// someone else had changed it before.
+	updateHostFileStat(mapDirs[dirIndex]);
 }
 
 void DirAsDSK::writeDIRSector(unsigned sector, DirIndex dirDirIndex,
@@ -1401,15 +1512,19 @@ void DirAsDSK::writeDataSector(unsigned sector, const SectorBuffer& buf)
 	// Buffer the write, whether the sector is mapped to a file or not.
 	sectors[sector] = buf;
 
-	// Get first cluster in the FAT chain that contains this sector.
+	// Get first cluster in the FAT chain that contains this sector. There
+	// is none when the chain contains a cycle (a corrupt FAT): then the
+	// sector isn't written to a host file.
 	auto [cluster, offset] = sectorToClusterOffset(sector);
-	auto [startCluster, chainLength] = getChainStart(cluster);
+	auto chainStart = getChainStart(cluster);
+	if (!chainStart) return;
+	auto [startCluster, chainLength] = *chainStart;
 	offset += narrow<unsigned>((sizeof(buf) * sectorsPerCluster) * chainLength);
 
 	// Get corresponding directory entry.
 	auto entry = getDirEntryForCluster(startCluster);
 	if (!entry) return;
-	const auto* v = lookup(mapDirs, entry->dirIndex);
+	auto* v = lookup(mapDirs, entry->dirIndex);
 	if (!v) return; // sector was not mapped to a file, nothing more to do.
 
 	// Determine which part of this sector actually belongs to the file.
@@ -1434,6 +1549,12 @@ void DirAsDSK::writeDataSector(unsigned sector, const SectorBuffer& buf)
 
 	// Actually write data to host file.
 	std::string fullHostName = hostDir + v->hostName;
+	// Is the host file in sync with the virtual disk: does it still have the
+	// modification time and size from our last sync or our own last write?
+	// If not, someone else changed it, e.g. the user on the host.
+	auto fst = FileOperations::getStat(fullHostName);
+	bool inSync = fst && (v->mtime    == fst->st_mtime) &&
+	                     (v->filesize == size_t(fst->st_size));
 	try {
 		File file(fullHostName, "rb+"); // don't uncompress
 		file.seek(offset);
@@ -1442,6 +1563,11 @@ void DirAsDSK::writeDataSector(unsigned sector, const SectorBuffer& buf)
 		cliComm.printWarning("Couldn't write to file ", fullHostName,
 		                     ": ", e.getMessage());
 	}
+	// We just wrote part of the host file ourselves. If it was in sync
+	// before, it still is, so take over its new stat. If it wasn't,
+	// someone else changed it, and that change (in the rest of the file)
+	// must still be imported on the next sync.
+	if (inSync) updateHostFileStat(*v);
 }
 
 } // namespace openmsx

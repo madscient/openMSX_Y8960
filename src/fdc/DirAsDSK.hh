@@ -6,8 +6,12 @@
 #include "FileOperations.hh"
 #include "SectorBasedDisk.hh"
 
+#include "StringOp.hh"
 #include "hash_map.hh"
+#include "hash_set.hh"
+#include "xxhash.hh"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -56,9 +60,10 @@ private:
 	struct MapDir {
 		std::string hostName; // path relative to 'hostDir'
 		// The following two are used to detect changes in the host
-		// file compared to the last host->virtual-disk sync.
+		// file compared to the last host->virtual-disk sync, or to
+		// our own last write to the host file.
 		time_t mtime; // Modification time of host file at the time of
-		              // the last sync.
+		              // the last sync or our last write.
 		size_t filesize; // Host file size, normally the same as msx
 		                 // filesize, except when the host file was
 		                 // truncated.
@@ -87,6 +92,7 @@ private:
 	[[nodiscard]] DirIndex fillMSXDirEntry(
 		const std::string& hostSubDir, const std::string& hostName,
 		unsigned msxDirSector);
+	[[nodiscard]] std::optional<DirIndex> findFreeDirEntry(unsigned& msxDirSector);
 	[[nodiscard]] DirIndex getFreeDirEntry(unsigned msxDirSector);
 	[[nodiscard]] DirIndex findHostFileInDSK(std::string_view hostName) const;
 	[[nodiscard]] bool checkFileUsedInDSK(std::string_view hostName) const;
@@ -99,13 +105,18 @@ private:
 	void exportToHost(DirIndex dirIndex, DirIndex dirDirIndex);
 	void exportToHostDir (DirIndex dirIndex, const std::string& hostName);
 	void exportToHostFile(DirIndex dirIndex, const std::string& hostName);
+	void updateHostFileStat(MapDir& mapDir) const;
 	[[nodiscard]] unsigned findNextFreeCluster(unsigned cluster);
 	[[nodiscard]] unsigned findFirstFreeCluster();
 	[[nodiscard]] unsigned getFreeCluster();
+	[[nodiscard]] unsigned countFreeClusters();
+	[[nodiscard]] unsigned countClustersInChain(unsigned cluster);
+	[[nodiscard]] unsigned clustersForSize(size_t size) const;
+	[[nodiscard]] bool addNotImported(const std::string& hostName);
 	[[nodiscard]] unsigned readFAT(unsigned cluster);
 	void writeFAT12(unsigned cluster, unsigned val);
 	void exportFileFromFATChange(unsigned cluster, std::span<SectorBuffer> oldFAT);
-	std::pair<unsigned, unsigned> getChainStart(unsigned cluster);
+	[[nodiscard]] std::optional<std::pair<unsigned, unsigned>> getChainStart(unsigned cluster);
 	[[nodiscard]] std::optional<DirIndex> isDirSector(unsigned sector);
 
 	struct DirEntryForClusterResult {
@@ -152,6 +163,17 @@ private:
 	// host file/dir.
 	using MapDirs = hash_map<DirIndex, MapDir, HashDirIndex>;
 	MapDirs mapDirs;
+
+	// The host files (paths relative to 'hostDir') that are not on the
+	// virtual disk because they don't fit. Rebuilt at every sync, and used
+	// until the next one: a new MSX file must not overwrite one of these,
+	// also not with a name in a different case (on a case-insensitive host
+	// file system), so the names are compared case-insensitively.
+	hash_set<std::string, std::identity, XXHasher_IgnoreCase, StringOp::casecmp> notImported;
+	// The same set from the sync before: a file that was in it already got
+	// a warning. Both sets only hold the files that don't fit now, so they
+	// don't grow over time.
+	hash_set<std::string, std::identity, XXHasher_IgnoreCase, StringOp::casecmp> prevNotImported;
 
 	// Disk format/geometry, derived from the drive's track-count and #sides.
 	const DiskFormat diskFormat;
