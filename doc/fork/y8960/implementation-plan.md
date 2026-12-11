@@ -1494,7 +1494,10 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
     拾うことは (70) で見た
   - `-testconfig` 7 構成は、システム ROM のある `derived/openmsx-user` で新旧とも 0（`runall.sh` の作業ディレクトリには ROM が無く、
     FS-CA1 と fmpac が新旧とも 1）
-- 枝 `y8960-v0919`（origin と手元）は残っている。消すかはユーザーに聞く
+- 枝 `y8960-v0919` を origin と手元から消した（ユーザーの言葉「消して」）。origin の先端 `9774e03c8` は `main` に入っている
+  （**確認済み**: `git merge-base --is-ancestor`）。手元の先端は作り直す前の最初の版 `84cdd2cda` で、`main` に入っていない
+  （同じ見方で 1 を返した）ので `branch -D` で消した。`84cdd2cda` は GitHub に残っている（**確認済み**: `gh api
+  repos/openMSX/openMSX/commits/84cdd2cda…` が返す）
 - このマシンのデプロイ先（`OPENMSX_DIR`）は触っていない
 
 ### 2026-12-09 (71) — push 前の点検の 5 に `upstream/master` が古いときの注意を入れ、6 の文字化けを直した
