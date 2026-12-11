@@ -1466,6 +1466,30 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 
 ## 8. 実行経緯
 
+### 2026-12-12 (73) — `main` のビルドを、このマシンのデプロイ先（`OPENMSX_DIR`）に入れ替えた
+
+ユーザーの言葉（言葉どおり）:「このマシンのデプロイ先にも写しておいて」
+
+- この項の「このマシン」は Win10 機（OS が Windows 10 Pro 19045）。前のデプロイは (57) の 11-21 のビルド（**確認済み**: 入れ替える前の
+  デプロイ先の exe の日付が 11-21 18:27）
+- 置いたもの: マージ `231b4a4ca` を組んだビルド（(72)）から `package-release.py` で作った zip（797 ファイル）の中身。コードは upstream の
+  `ff35ad014` と同じ（(72)）。exe の sha1 は `ec6fff0fa36579c70b79c5213c816991b9bd43d3`、版の文字列は `openMSX 22.0-unknown`
+  （**確認済み**: デプロイ先の exe に `openmsx_info version` をファイルへ書き出させた）
+- 比べ方は (57) と同じ。zip とデプロイ先（837 ファイル）をファイルごとの sha1 で比べ、上書き 44 本・追加 12 本・削除 0 本。上書きは exe 1、
+  `doc/cbios.txt` 1、`doc/manual` 4、`share/extensions` 2、`share/machines` 34、`share/scripts` 2。追加は `share/machines` の 12 本。
+  デプロイ先にしか無い 52 本（Catapult の 47 本と `share/systemroms/` の 5 本）は zip に無いので触らない
+- 退避: 書く直前に openMSX と Catapult のプロセスが無いことを見て、デプロイ先の全体（837 ファイル）を `derived/dp1212/old` に写し、sha1 で
+  一致を見てから 56 本だけを書いた（**確認済み**: `replace-deployed.py verify` が、退避との差が 56 本で plan.json と同じ、zip との差が 0 本、
+  デプロイ先にしか無い 52 本は退避から変わっていないと返した）
+- 確かめたこと（**確認済み**: デプロイ先の exe、使い捨ての `OPENMSX_USER_DATA`、`OPENMSX_SYSTEM_DATA` なし。スクリプトは先頭で
+  `renderer none` と `sound_driver null`）: `--version` と `-testconfig -machine C-BIOS_MSX2+ -ext HRA_Y8960` が 0、存在しない拡張は 1。
+  通常の起動で `ext HRA_Y8960` が成功し、`machine_info sounddevice` に `Y8960 PCM` と `Y8960 keyclick` が在り、設定
+  `too_fast_opll_access_callback` が在る
+- 兄弟のセッションには知らせない（ユーザーの言葉（言葉どおり）:「今openMSXを使う兄弟のセッションは動いてないので不要」）。
+  この入れ替えで、デプロイ先の exe は #2362 を含む（OPLL のリズムの逆相、turboR PCM、1 ビット音）。
+  兄弟の試験にリズム音の位相や A4h・AAh の書き込みに触れるものがあれば結果が変わりうる（**推測**: 兄弟の試験の中身は見ていない）
+- 退避 `derived/dp1212/old` は残してある。消す時期は決めていない（(57) の決定は、兄弟の回帰が新しい exe で終わってから）
+
 ### 2026-12-12 (72) — #2362 がマージされた。upstream の `ff35ad014` を `main` にマージで取り込み、先に持っていた分の差が消えた
 
 ユーザーの言葉（言葉どおり）:「PRの状態を確認」、`main` の追従の提案（マージ、`upstream-touched.txt` と `doc/fork/README.md` の直し、記録、
