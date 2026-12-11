@@ -1466,6 +1466,37 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 
 ## 8. 実行経緯
 
+### 2026-12-12 (72) — #2362 がマージされた。upstream の `ff35ad014` を `main` にマージで取り込み、先に持っていた分の差が消えた
+
+ユーザーの言葉（言葉どおり）:「PRの状態を確認」、`main` の追従の提案（マージ、`upstream-touched.txt` と `doc/fork/README.md` の直し、記録、
+ビルドと回帰、通ったらコミットして origin の `main` へ push）に「進めて」
+
+- この項の「このマシン」は Win10 機
+- **#2362 はマージされた**（**確認済み**: `gh pr view` の state が MERGED、2026-12-10 01:05 JST、マージコミット `d9ace3bf7`）。出した
+  `9774e03c8` がそのまま入った
+- upstream/master は `ff35ad014`。`main`（`78c0082e0`）に無かったのは 45 コミット
+- マージ `231b4a4ca`（親は `78c0082e0` と `ff35ad014`）。ツリーは `merge-tree` の予行と同じ `f05f02704`。**確認済み**:
+  `git diff --name-only upstream/master HEAD` は `doc/fork/` のほかに `CLAUDE.md`・`README`・`.gitattributes` の 3 つだけ
+- 45 コミットのうち `d58df4c14` より後は、#2362 のほかに、`YM2413` の速すぎる書き込みの通知（`24b7744e6`）、V9990 のオーバースキャンの
+  行割り込み、MSX1 の VDP の F フラグ、TSX 2 件。通知は `YM2413::writePort` にあり、Y8960 の OPLL の書き込みも通るが、設定
+  `too_fast_opll_access_callback` の既定は空（**確認済み(読解)**）
+- 文書: `upstream-touched.txt` から `Y8960Cartridge.cc`・`.hh` の 2 行を外し、`doc/fork/README.md` の「先に持つ」の文と、「Y8960 の実装」の
+  節に足した文を戻した。この 2 ファイルは `a6fba18cf` の前と同じ（**確認済み**: `git diff a6fba18cf~1` が空）。`doc/fork/y8960/README.md` の
+  「先に持つことがある」は、どちらの状態でも成り立つので残した
+- ビルド（VS18 の MSBuild、v145、Release、本体だけ）: **確認済み**: 終了コード 0、0 エラー、23 分 15 秒、警告 78 件。出所は MSB8065、MSVC の
+  ヘッダ、上流のファイル（`freetype_utils.hh`・`one_of.hh`・`hash_set.hh`・`YM2608.cc`・`Keyboard.cc`・`VDP.cc`・`ImGuiSettings.cc`）で、
+  Y8960 のファイルからは 0 件。ログは `derived/build-20261212-merge.log`。版表示の元の `version.ii` は `22.0` と `unknown`
+- 回帰（**確認済み**）: 元は (68) で退避した PR の枝の exe（`derived/pk1208/pr/`。`d58df4c14` の上の #2362 の最初の版で、`Pcm` は作り直す前）、
+  後はマージ後の exe（`derived/mg1212/after/`）。同じ `share/`（マージ後）、同じ C-BIOS、同じ作業ディレクトリ `derived/mg1212/work` で順に回した
+  - まとめ（`summarize.sh`）は同じ: 40 本の終了コードがすべて 0、RESULT 13 本が ALL PASS、判定スクリプト 11 本が 0、セーブステートの往復、
+    2 本差しは 1 本目が動き続ける
+  - `cmpout.py`: 205 ファイル（録音 87 本）がすべてバイトで一致。(70) で新旧の `Pcm` の出力が同じだったことと合う。比べる道具が差を
+    拾うことは (70) で見た
+  - `-testconfig` 7 構成は、システム ROM のある `derived/openmsx-user` で新旧とも 0（`runall.sh` の作業ディレクトリには ROM が無く、
+    FS-CA1 と fmpac が新旧とも 1）
+- 枝 `y8960-v0919`（origin と手元）は残っている。消すかはユーザーに聞く
+- このマシンのデプロイ先（`OPENMSX_DIR`）は触っていない
+
 ### 2026-12-09 (71) — push 前の点検の 5 に `upstream/master` が古いときの注意を入れ、6 の文字化けを直した
 
 ユーザーの言葉（言葉どおり）:「ok 入れて」（5 の注意の提案に）、「ok 文字化けも直して push して」

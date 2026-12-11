@@ -11,5 +11,3 @@
 
 .gitattributes                      CLAUDE.md と doc/fork をソースアーカイブから外す export-ignore。git archive が読むのはこのファイルだけ
 README                              フォークである旨。GitHub のフロントページなので他に置き場が無い
-src/memory/Y8960Cartridge.cc        Y8960 v0.9.18 の OPLL のリズムの逆相と、v0.9.19 の turboR PCM と 1 ビット音を上流より先に持つ（PR #2362。implementation-plan.md の (68)）。上流に入れば差が消えるので、そのときこの行を外す
-src/memory/Y8960Cartridge.hh        同上
