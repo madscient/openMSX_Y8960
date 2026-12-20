@@ -11,8 +11,8 @@
 # 埋まっていれば CPU には ROM が見える。CPU の側では、窓が消える RAM モードと、
 # 同じバンクのまま互換モードへ戻って窓が再び出るところも読ませる。
 #
-# 使われていないビット (b3-b6) は 0 で読める。カートリッジの v0.9.4 の
-# RTL と同じ。
+# 使われていないビット (b3、b5、b6) は 0 で読める。カートリッジの v0.9.20 の
+# RTL と同じ（b4 は v0.9.20 で OPL2 のポートの選択になった）。
 #
 # スロット 1 は C-BIOS_MSX2+ に固有で、機種を変えたら調べ直すこと。
 
@@ -67,7 +67,7 @@ proc setup {} {
 
 	check "debugger reads 7FFFh after reset"        [cr 0x7FFF] 0x00
 	cw 0x7FFF 0xFF
-	check "debugger reads 7FFFh=FF, unused bits 0"   [cr 0x7FFF] 0x87
+	check "debugger reads 7FFFh=FF, unused bits 0"   [cr 0x7FFF] 0x97
 	cw 0x7FFF 0x02
 	check "debugger reads 7FFFh=02"                  [cr 0x7FFF] 0x02
 	cw 0x7FFF 0x85

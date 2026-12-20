@@ -10,6 +10,9 @@
 set renderer none
 set sound_driver null
 
+# Y8960 は起動時にミュートされている。turboR PCM の制御（A5h）の b1 で解く
+after time 1 { debug write ioports 0xA5 0x02 }
+
 set OUT [expr {[info exists ::env(Y8960_TEST_OUT)] ? $::env(Y8960_TEST_OUT) : "."}]
 set SEQ [expr {[info exists ::env(Y8960_TONES)] ? $::env(Y8960_TONES) \
 	: [file join [file dirname [info script]] tones.txt]}]
@@ -45,7 +48,7 @@ proc mem_write {addr val} {
 
 # 書き込みごとに 1ms 進める。実機の側は MGA との 1 往復が約 1ms かかる。同じ時刻に続けて
 # 書くと、NukeYKT の OPLL は番地の書き込みをデータの書き込みで上書きして捨てる
-# （YM2413NukeYKT.cc の writePort が writes[cycle_offset] に置く）
+# （YM2413.cc の writePort が writes[cycle_offset] に置く）
 proc step {} {
 	while {[llength $::cmds] > 0} {
 		set c [lindex $::cmds 0]

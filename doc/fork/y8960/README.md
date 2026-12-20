@@ -48,10 +48,17 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `tests/opl2-read.tcl` | OPL2 のデータポート (C1h) が 0Fh 以外を FFh で読むことと、ADPCM の PCM_BSY の回帰テスト |
 | `tests/timer-regs.tcl` | MSX-TIMER のレジスタ 3 と B3h の選択の回帰テスト |
 | `tests/sysctrl.tcl` | System Controller (40h-42h) の識別の回帰テスト |
-| `tests/pcm-keyclick.tcl` | turboR PCM（A4h/A5h）と 1 ビット音（AAh/ABh）の回帰テスト。SSG の 1ch との大きさの比、ダブルバッファの区切り、区切りを待つ間のミュート、ミュート、SEL、マスター音量、ABh のビット操作とモード設定。WAV と書き込みの時刻を書き出す |
+| `tests/pcm-keyclick.tcl` | turboR PCM（A4h/A5h）と 1 ビット音（AAh/ABh）の回帰テスト。SSG の 1ch との大きさの比、ダブルバッファの区切り、区切りを待つ間の SEL の切り替え、ミュート、SEL、メモリマップド I/O、マスター音量、ABh のビット操作とモード設定。WAV と書き込みの時刻を書き出す |
 | `tests/check-pcm-keyclick.py` | 上記の判定 |
 | `tests/pcm-state.tcl` | turboR PCM と 1 ビット音の状態がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
 | `tests/check-pcm-state.py` | 上記の読み込みの回の判定。`v1` を付けると、PCM と 1 ビット音を持たない版で保存したものを読んだ回として見る |
+| `tests/pcm-mmio.tcl` | turboR PCM のメモリマップド I/O（7FE0h / 7FE1h）の回帰テスト。読み出し値、出現条件、7FE0h の数の周期と書いて 0 に戻ること、ダブルバッファの値が移る時刻、CPU の読みキャッシュ |
+| `tests/pcm-mute.tcl` | A5h の b1 が Y8960 の音を全部ミュートし、起動時とリセットの後もミュートされていることの回帰テスト。`T_MODE=run` と `T_MODE=load` の 2 回で走らせる。WAV を書き出す |
+| `tests/check-pcm-mute.py` | 上記の判定 |
+| `tests/opl2-ports.tcl` | I/O Enabler2 (7FFFh) の b4 による OPL2 のポートの選択（C0h/C1h と C2h/C3h）の回帰テスト。どの値からどの値へ移っても閉じ忘れが無いこと、リセット、CPU の読み書き |
+| `tests/mmio-state.tcl` | 上の 2 つの状態と 7FE0h の数がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
+| `tests/keyclick-short.tcl` | 1 ビット音の短いパルスが 512 クロック（約 11.9us）まで延びることの回帰テスト。WAV と書き込みの時刻を書き出す |
+| `tests/check-keyclick-short.py` | 上記の判定。パルスの面積から幅を測る |
 | `tests/opll-rhythm-phase.tcl` | OPLL の楽音とリズム音を逆相で混ぜることの回帰テスト。チャンネルの録音と最終ミックスを同時に録る |
 | `tests/check-opll-rhythm-phase.py` | 上記の判定。相関の符号を見る |
 | `level/tones.txt` | 音源どうしの音量比を測る音列。実機と openMSX で同じものを流す |
@@ -645,7 +652,7 @@ sh $T/commits.sh a b c d e
 ```sh
 T=doc/fork/y8960/tests/y8960-pr; U=doc/fork/y8960/tests/y8950-pr
 export PR=<worktree> WORK=<作業用>
-py $T/gen_patches.py "$PR/src/sound"            # opll.cc の 3 表を NukeYKT の形で出す（YM2413 の表で照合してから）
+py $T/gen_patches.py "$PR/src/sound"            # opll.cc の 3 表を NukeYKT の形で出す（YM2413 の表で照合してから）。opll.cc がある 033b9731c より前の上流で
 py $T/gen_opll.py "$PR/src/sound" "$WORK/seq"   # OPLL の音列
 # YM2413 の Type::Y8960 は、差し込み（MSX-MUSIC の構築子。コミットしない）を入れて組んだ exe で試す
 sh $T/harness.sh on; sh $U/build.sh "$WORK/build-h.log"; cp "$PR/derived/x64-VC-Release/install/openmsx.exe" "$WORK/exe/h.exe"; sh $T/harness.sh off

@@ -10,6 +10,9 @@
 set renderer none
 set sound_driver null
 
+# Y8960 は起動時にミュートされている。turboR PCM の制御（A5h）の b1 で解く
+after time 1 { debug write ioports 0xA5 0x02 }
+
 set OUT [expr {[info exists ::env(Y8960_TEST_OUT)] ? $::env(Y8960_TEST_OUT) : "."}]
 
 proc mem_write {offset val} {

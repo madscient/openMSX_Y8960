@@ -19,8 +19,8 @@ SSG_PP = 723 * 16
 PCM_PP = 255 * 64
 KEY_PP = 1 << 14
 F0 = 1789772.5 / (16 * 112)
-TICK = 1364 / (3579545 * 6)
-TICK_TR = 228 / 3579545  # MSXTurboRPCM の区切り。判別力を見るため
+TICK = 228 / 3579545  # turboR の PCM の区切り（MSXTurboRPCM と同じ）
+TICK_RTL = 1364 / (3579545 * 6)  # v0.9.21 の RTL の区切り。判別力を見るため
 
 failed = 0
 
@@ -69,7 +69,7 @@ def db(a, b):
 
 # ---- 最終ミックス
 levels = {}
-for name in ['ssg', 'pcm_sq', 'pcm_dbl', 'pcm_mute', 'pcm_sel', 'pcm_ssgvol0', 'pcm_master',
+for name in ['ssg', 'pcm_sq', 'pcm_mmio', 'pcm_dbl', 'pcm_mute', 'pcm_sel', 'pcm_ssgvol0', 'pcm_master',
              'key_sq', 'key_bsr', 'key_mode', 'key_other', 'key_master']:
     a, rate = read(name)
     assert a.shape[1] == 2, f"{name}: the final mix should be stereo"
@@ -90,7 +90,8 @@ check('key_sq to ssg', abs(got - want) < 0.1, f"{got:+.3f} dB, want {want:+.3f}"
 
 pcm = levels['pcm_sq'][0]
 key = levels['key_sq'][0]
-for name, ref, want, tol in [('pcm_dbl', pcm, 0.0, 0.15), ('pcm_ssgvol0', pcm, 0.0, 0.01),
+for name, ref, want, tol in [('pcm_mmio', pcm, 0.0, 0.01),
+                             ('pcm_dbl', pcm, 0.0, 0.15), ('pcm_ssgvol0', pcm, 0.0, 0.01),
                              ('pcm_master', pcm, db(64, 128), 0.05),
                              ('key_bsr', key, 0.0, 0.01), ('key_mode', key, 0.0, 0.01),
                              ('key_master', key, db(64, 128), 0.05)]:
@@ -117,7 +118,7 @@ def pulses(name):
                 marker = float(t)
             elif kind == 'pulse':
                 times.append(float(t))
-            elif kind == 'mute':
+            elif kind == 'switch':
                 mutes.append(float(t))
     # DAC は直流を漏らす（時定数は約 12ms）ので、目印の高さは立ち上がりの直後で取り、
     # パルスの面積は前後の基準線を直線で引いてから取る
@@ -189,32 +190,32 @@ def fit(period):
 
 
 miss, phase = fit(TICK)
-check('pulses_double kept where a tick falls between the writes (1364 clocks of 21.47727MHz)', miss == 0,
+check('pulses_double kept where a tick falls between the writes (228 clocks of 3.579545MHz)', miss == 0,
       f"{miss} misses at phase {phase * 1e6:.1f} us")
 # 残ったパルスは書き込みの時刻ではなく、区切りから区切りまで出る
 tick = phase + (np.floor((times - phase) / TICK) + 1) * TICK
 off = centres[kept] - (tick[kept] + TICK / 2) - zero
 check('pulses_double kept pulses sit from tick to tick', len(off) > 0 and np.abs(off).max() < 1e-6,
       f"centre - (tick + half a tick), less the zero of pulses_single, {us_range(off)}")
-miss_tr, _ = fit(TICK_TR)
-check('the pattern tells the period apart (228 clocks of 3.579545MHz must not fit)', miss_tr > 0,
-      f"{miss_tr} misses")
+miss_rtl, _ = fit(TICK_RTL)
+check('the pattern tells the period apart (1364 clocks of 21.47727MHz must not fit)', miss_rtl > 0,
+      f"{miss_rtl} misses")
 
-# ミュートの前に区切りが来たときだけ、区切りからミュートまでのパルスが出る。区切りの位相は
+# SEL=1 への切り替えの前に区切りが来たときだけ、区切りから切り替えまでのパルスが出る。区切りの位相は
 # pulses_double で求めたもの（同じ起動の中なので、区切りはリセットから同じに回っている）
-m_times, m_widths, _, m_n, m_mutes = pulses('pulses_mute')
-check('pulses_mute count', m_n == 200 and len(m_mutes) == m_n, f"{m_n} pulses, {len(m_mutes)} mutes")
-check('pulses_mute no negative pulse', m_widths.min() > -0.05 * TICK,
+m_times, m_widths, _, m_n, m_mutes = pulses('pulses_sel')
+check('pulses_sel count', m_n == 200 and len(m_mutes) == m_n, f"{m_n} pulses, {len(m_mutes)} switches")
+check('pulses_sel no negative pulse', m_widths.min() > -0.05 * TICK,
       f"narrowest {m_widths.min() * 1e6:+.2f} us")
 if len(m_mutes) == m_n and phase is not None:
     m_tick = phase + (np.floor((m_times - phase) / TICK) + 1) * TICK
     want_w = np.where(m_tick <= m_mutes, m_mutes - m_tick, 0.0)
     near = (np.abs(m_tick - m_times) < 1e-6) | (np.abs(m_tick - m_mutes) < 1e-6)
     err = np.abs(m_widths - want_w)[~near]
-    check('pulses_mute from the tick to the mute, or none', err.max() < 0.05 * TICK,
+    check('pulses_sel from the tick to the switch, or none', err.max() < 0.05 * TICK,
           f"largest error {err.max() * 1e6:.2f} us over {len(err)} pulses ({near.sum()} too near a tick to tell)")
     wide = int((want_w > 0.1 * TICK).sum())
-    check('pulses_mute has pulses and gaps to tell apart', 0 < wide < m_n,
+    check('pulses_sel has pulses and gaps to tell apart', 0 < wide < m_n,
           f"{wide} of {m_n} should be wider than a tenth of a tick")
 
 print('RESULT', 'ALL PASS' if failed == 0 else f'FAILED {failed}')

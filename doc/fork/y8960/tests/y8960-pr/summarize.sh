@@ -10,7 +10,7 @@ chk() { # <label> <cmd...>
 	"$@" > /dev/null 2>&1; echo "$l: check exit $?"
 }
 for d in "$O"/*/; do
-	printf '%-24s rc=%s\n' "$(basename "$d")" "$(cat "$d/rc.txt" 2>/dev/null)"
+	printf '%-24s rc=%s\n' "$(basename "$d")" "$(tr '\n' ' ' < "$d/rc.txt" 2>/dev/null)"
 done
 echo "-- RESULT lines"
 for f in "$O"/f-*/*.txt "$O"/p-mixer/*.txt; do
@@ -29,6 +29,8 @@ chk f-mixer-volume  py "$T/check-mixer-volume.py"  "$O/f-mixer-volume"
 chk f-opm           py "$T/check-opm.py"           "$O/f-opm"
 chk f-pcm-keyclick  py "$T/check-pcm-keyclick.py"  "$O/f-pcm-keyclick"
 chk f-pcm-state     py "$T/check-pcm-state.py"     "$O/f-pcm-state-load"
+chk f-pcm-mute      py "$T/check-pcm-mute.py"      "$O/f-pcm-mute"
+chk f-keyclick-short py "$T/check-keyclick-short.py" "$O/f-keyclick-short"
 chk f-opll-rhythm-phase py "$T/check-opll-rhythm-phase.py" "$O/f-opll-rhythm-phase"
 echo "-- savestates"
 for w in opll opl2; do

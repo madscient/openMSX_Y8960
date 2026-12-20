@@ -42,11 +42,20 @@ run() { # <dir> <script> [env...]
 # fork tests, output to a directory
 for t in adpcm-play enabler2-read mapper-cpu-read mapper-windows mixer-volume \
          opl2-read opl2-waveform opll-regs-mirror opm sysctrl timer-regs timer-resolution \
-         pcm-keyclick opll-rhythm-phase; do
+         pcm-keyclick opll-rhythm-phase pcm-mmio opl2-ports keyclick-short; do
 	run "f-$t" "$T/$t.tcl" Y8960_TEST_OUT="$OUT/f-$t"
 done
 run f-pcm-state-save "$T/pcm-state.tcl" T_MODE=save T_NAME="$TAG-pcm" T_OUT="$OUT/f-pcm-state-save"
 run f-pcm-state-load "$T/pcm-state.tcl" T_MODE=load T_NAME="$TAG-pcm" T_OUT="$OUT/f-pcm-state-load"
+run f-mmio-state-save "$T/mmio-state.tcl" T_MODE=save T_NAME="$TAG-mmio" T_OUT="$OUT/f-mmio-state-save"
+run f-mmio-state-load "$T/mmio-state.tcl" T_MODE=load T_NAME="$TAG-mmio" T_OUT="$OUT/f-mmio-state-load"
+# run and load share a directory
+run f-pcm-mute "$T/pcm-mute.tcl" T_MODE=run T_NAME="$TAG-mute" T_OUT="$OUT/f-pcm-mute"
+if want f-pcm-mute; then
+	T_MODE=load T_NAME="$TAG-mute" T_OUT="$OUT/f-pcm-mute" timeout 60 "$EXE" -machine C-BIOS_MSX2+ -ext HRA_Y8960 \
+		-script "$T/pcm-mute.tcl" >> "$OUT/f-pcm-mute/stdout.txt" 2>&1
+	echo $? >> "$OUT/f-pcm-mute/rc.txt"
+fi
 run f-adpcm-rommode "$C/adpcm-rommode.tcl" Y8960_TEST_OUT="$OUT/f-adpcm-rommode"
 # insert the cartridge themselves with -romtype, so without -ext HRA_Y8960
 for t in mapper-mirror mapper-romblocks; do

@@ -7,11 +7,12 @@
 #
 # 最終ミックス（record -audioonly）で録るもの。どれも約 999Hz の矩形波を 0.3 秒:
 #   ssg          SSG 0 の ch A（音量 15、定位と音量のレジスタはリセット値）。物差し
-#   pcm_sq       A5h=03h（シングルバッファ、音あり）で A4h に 00h と FFh を交互に
-#   pcm_dbl      A5h=02h（ダブルバッファ）で同じ
+#   pcm_sq       A5h=02h（シングルバッファ、音あり）で A4h に 00h と FFh を交互に
+#   pcm_dbl      A5h=03h（ダブルバッファ）で同じ
 #   pcm_mute     A5h=01h（ミュート）で同じ。無音
-#   pcm_sel      A4h=7Fh（出力 0）のまま、A5h を 0Bh（SEL=1）と 03h で交互に。無音（入力は
+#   pcm_sel      A4h=7Fh（出力 0）のまま、A5h を 0Ah（SEL=1）と 02h で交互に。無音（入力は
 #                繋がっていない）。実機は SEL=1 で +127 の直流を出すので、実機どおりなら矩形波になる
+#   pcm_mmio     pcm_sq と同じことを、A4h / A5h の代わりに 7FE0h / 7FE1h で
 #   pcm_ssgvol0  SSG の音量 7FF7h=0 で pcm_sq と同じ。PCM には掛からない
 #   pcm_master   マスター 7FFEh=64 で pcm_sq と同じ。-6dB
 #   key_sq       AAh の bit7 を交互に
@@ -21,17 +22,17 @@
 #   key_master   マスター 7FFEh=64 で key_sq と同じ。-6dB
 # PCM のチャンネルの録音（Y8960 PCM_ch1_record。ミキサーの手前）で録るもの:
 #   pulses_single / pulses_double
-#     A5h=03h / 02h で、A4h に 00h を書き、区切りの半分（約 31.75us）後に 7Fh を書く、を
+#     A5h=02h / 03h で、A4h に 00h を書き、区切りの半分（約 31.85us）後に 7Fh を書く、を
 #     約 1.0137ms ごとに 200 回。その前にシングルバッファで 1ms の目印のパルスを出す。
 #     目印と各パルスを書いた時刻を同じ名前の .txt に出す。
 #     シングルバッファでは幅が区切りの半分のパルスがそのまま出る。ダブルバッファでは、
 #     2 つの書き込みの間に区切りが来たときだけ、幅が区切り 1 つのパルスが出る。
-#   pulses_mute
-#     A5h=02h で、A4h に 00h を書き、区切りの半分後に A5h=00h（ミュート）にする。0.3ms 後に
-#     A4h に 7Fh を、さらに 0.3ms 後に A5h=02h を書いて戻す。間隔と回数は上と同じ。ミュートの
-#     時刻も .txt に出す。ミュートの前に区切りが来たときだけ、区切りからミュートまでの幅の
-#     パルスが出る。区切りを待つ値を DAC に先に書く実装が、ミュートで先の書き込みを打ち消し
-#     損ねると、ミュートから区切りまでの負のパルスになる
+#   pulses_sel
+#     A5h=03h で、A4h に 00h を書き、区切りの半分後に A5h=0Bh（SEL=1。出力は 0）にする。0.3ms 後に
+#     A4h に 7Fh を、さらに 0.3ms 後に A5h=03h を書いて戻す。間隔と回数は上と同じ。切り替えの
+#     時刻も .txt に出す。切り替えの前に区切りが来たときだけ、区切りから切り替えまでの幅の
+#     パルスが出る。区切りを待つ値を DAC に先に書く実装が、切り替えで先の書き込みを打ち消し
+#     損ねると、切り替えから区切りまでの負のパルスになる
 #
 # 本体の PPI のキークリック（keyclick）は音量を 0 にしておく。AAh と ABh への書き込みは
 # 本体の PPI にも届く。ABh=82h は本体の PPI のスロットの選択（ポート A）も 0 にするので、
@@ -41,6 +42,9 @@
 # この 2 行は必ず先頭に置くこと（設定が効く前にウィンドウが作られてしまう）。
 set renderer none
 set sound_driver null
+
+# Y8960 は起動時にミュートされている。turboR PCM の制御（A5h）の b1 で解く
+after time 1 { debug write ioports 0xA5 0x02 }
 
 set OUT [expr {[info exists ::env(Y8960_TEST_OUT)] ? $::env(Y8960_TEST_OUT) : "."}]
 
@@ -118,8 +122,8 @@ proc capture_ssg {} {
 	}
 }
 
-# PCM の区切り: 21.47727MHz の 1364 クロック
-set TICK [expr {1364.0 / (3579545 * 6)}]
+# PCM の区切り: 3.579545MHz の 228 クロック
+set TICK [expr {228.0 / 3579545}]
 set PULSES 200
 set PULSE_INTERVAL 0.0010137
 
@@ -131,7 +135,7 @@ set MUTE_WAIT 0.0003
 proc pulses {name control {mute 0}} {
 	set ::pl_control $control
 	set ::pl_mute $mute
-	io 0xA5 0x03
+	io 0xA5 0x02
 	io 0xA4 0x7F
 	set ::pl_log [open "$::OUT/$name.txt" w]
 	set "::Y8960 PCM_ch1_record" "$::OUT/$name.wav"
@@ -151,8 +155,8 @@ proc pl_tick {} {
 	puts $::pl_log "pulse [machine_info time]"
 	after time [expr {$::TICK / 2.0}] {
 		if {$::pl_mute} {
-			io 0xA5 0x00
-			puts $::pl_log "mute [machine_info time]"
+			io 0xA5 0x0B
+			puts $::pl_log "switch [machine_info time]"
 			after time $::MUTE_WAIT {
 				io 0xA4 0x7F
 				after time $::MUTE_WAIT {
@@ -181,15 +185,18 @@ proc pl_end {} {
 }
 
 step capture_ssg
-step io 0xA5 0x03
-step square pcm_sq {io 0xA4 0x00} {io 0xA4 0xFF}
 step io 0xA5 0x02
+step square pcm_sq {io 0xA4 0x00} {io 0xA4 0xFF}
+step io 0xA5 0x00
+step mem_write 0x7FE1 0x02
+step square pcm_mmio {mem_write 0x7FE0 0x00} {mem_write 0x7FE0 0xFF}
+step io 0xA5 0x03
 step square pcm_dbl {io 0xA4 0x00} {io 0xA4 0xFF}
 step io 0xA5 0x01
 step square pcm_mute {io 0xA4 0x00} {io 0xA4 0xFF}
 step io 0xA4 0x7F
-step square pcm_sel {io 0xA5 0x0B} {io 0xA5 0x03}
-step io 0xA5 0x03
+step square pcm_sel {io 0xA5 0x0A} {io 0xA5 0x02}
+step io 0xA5 0x02
 step mem_write 0x7FF7 0
 step square pcm_ssgvol0 {io 0xA4 0x00} {io 0xA4 0xFF}
 step mem_write 0x7FF7 0x80
@@ -197,7 +204,6 @@ step mem_write 0x7FFE 64
 step square pcm_master {io 0xA4 0x00} {io 0xA4 0xFF}
 step mem_write 0x7FFE 0x80
 step io 0xA4 0x7F
-step io 0xA5 0x00
 step square key_sq key_on key_off
 step square key_bsr {io 0xAB 0x0F} {io 0xAB 0x0E}
 step square key_mode key_on key_mode_off
@@ -206,9 +212,9 @@ step mem_write 0x7FFE 64
 step square key_master key_on key_off
 step mem_write 0x7FFE 0x80
 step key_off
-step pulses pulses_single 0x03
-step pulses pulses_double 0x02
-step pulses pulses_mute 0x02 1
+step pulses pulses_single 0x02
+step pulses pulses_double 0x03
+step pulses pulses_sel 0x03 1
 
 # 'step' に積んだうち、自分で次を呼ばないもの（io、mem_write、key_off）は、ここで続けて呼ぶ
 proc wrap {} {

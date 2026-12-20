@@ -1,7 +1,7 @@
 # turboR PCM と 1 ビット音の状態がセーブステートを越えて残るかの回帰テスト。
 #
 #   T_MODE=save T_NAME=<名前> T_OUT=<dir> openmsx -machine C-BIOS_MSX2+ -ext HRA_Y8960 -script pcm-state.tcl
-#     A5h=02h（ダブルバッファ、音あり）、AAh の bit7 を 1 にし、A4h に 00h を書いた直後（次の区切りの前）に保存する
+#     A5h=03h（ダブルバッファ、音あり）、AAh の bit7 を 1 にし、A4h に 00h を書いた直後（次の区切りの前）に保存する
 #   T_MODE=load T_NAME=<名前> T_OUT=<dir> openmsx -machine C-BIOS_MSX2+ -ext HRA_Y8960 -script pcm-state.tcl
 #     読み込んですぐ、PCM（Y8960 PCM_ch1_record）と 1 ビット音（Y8960 keyclick_ch1_record）のチャンネルを録る。
 #     10ms 後に A4h に FFh を書き、さらに 10ms 録る
@@ -29,7 +29,7 @@ proc do_save {} {
 	debug write memory 0xE000 0xF3
 	debug write memory 0xE001 0x76
 	reg PC 0xE000
-	io 0xA5 0x02
+	io 0xA5 0x03
 	io 0xA4 0x7F
 	after time 0.01 {
 		io 0xAA [expr {[debug read ioports 0xAA] | 0x80}]
