@@ -69,9 +69,10 @@ private:
 	[[nodiscard]] bool isSccRegion(unsigned region) const;
 	[[nodiscard]] bool isSccAddress(uint16_t address) const;
 	[[nodiscard]] bool isMmioVisible() const;
-	[[nodiscard]] bool isIoEnabler2(uint16_t address) const;
+	[[nodiscard]] bool isReadableMmio(uint16_t address) const;
 	[[nodiscard]] unsigned getRamAddress(uint16_t address) const;
 	void setBank(unsigned region, uint8_t value);
+	[[nodiscard]] uint8_t peekMmio(uint16_t address, EmuTime time) const;
 	void writeMmio(uint16_t address, byte value, EmuTime time);
 	void writeIoEnabler1(uint8_t value);
 	void writeIoEnabler2(uint8_t value);
@@ -84,12 +85,15 @@ private:
 	void writeSsg(bool port, uint8_t value, EmuTime time);
 	[[nodiscard]] uint8_t readOpm(bool port) const;
 	void writeOpm(bool port, uint8_t value, EmuTime time);
+	void writePcm(bool port, uint8_t value, EmuTime time);
 	void writePpi(bool port, uint8_t value, EmuTime time);
+	void setKeyclick(bool on, EmuTime time);
 
 	// digital mixer
 	void writeVolume(Block block, uint8_t value, EmuTime time);
 	void writeMixer(unsigned reg, uint8_t value, EmuTime time);
 	void applyVolume(Block block, EmuTime time);
+	void applyVolumes(EmuTime time);
 	void applyPan(unsigned reg, EmuTime time);
 	void applyAll(EmuTime time);
 
@@ -168,14 +172,24 @@ private:
 		uint8_t select = 0; // 4: none
 	};
 
-	/** The turboR PCM: an 8-bit DAC behind two write-only ports:
-	  *   0: the sample
-	  *   1: control: bit 0 the single buffer (else the double buffer),
-	  *      bit 1 sound on, bit 3 the input instead of the samples
+	/** The turboR PCM: an 8-bit DAC behind two ports, which can only be read
+	  * through their memory mapped registers:
+	  *   0: write: the sample
+	  *      read: bits 1-0 count the ticks of the clock since the last write
+	  *   1: control: bit 0 the double buffer (else the single buffer),
+	  *      bit 1 sound on, bit 2 the filter, bit 3 the input instead of
+	  *      the samples, bit 4 hold the input;
+	  *      read: the same, and in bit 7 the comparator for A/D conversion
 	  * The double buffer passes a sample on at the next tick of a clock that
 	  * runs on from the reset.
-	  * Bit 0 is the other way around than in MSXTurboRPCM; this is how the
-	  * cartridge has it.
+	  * While bit 1 is clear, as after a reset, the whole cartridge is silent,
+	  * not only the PCM.
+	  *
+	  * The cartridge is meant to have the PCM of the turbo R, see
+	  * MSXTurboRPCM. Its hardware doesn't yet: there bit 0 is the other way
+	  * around, bit 1 mutes only the PCM, the clock has 15746Hz, a write never
+	  * restarts the count, and the comparator only works with bit 3 set and
+	  * bit 2 clear.
 	  */
 	class Pcm
 	{
@@ -183,8 +197,10 @@ private:
 		Pcm(const DeviceConfig& config, const std::string& name);
 
 		void reset(EmuTime time);
+		[[nodiscard]] uint8_t peekPort(bool port, EmuTime time) const;
 		void writePort(bool port, uint8_t value, EmuTime time);
 		void setSoftwareVolume(float volume, EmuTime time) { dac.setSoftwareVolume(volume, time); }
+		[[nodiscard]] bool isMuted() const { return !(control & 0x02); }
 
 		template<typename Archive>
 		void serialize(Archive& ar, unsigned version);
@@ -198,9 +214,7 @@ private:
 		[[nodiscard]] int16_t level(uint8_t value) const;
 
 		DACSound16S dac;
-		// 1364 clocks of the cartridge's 21.47727MHz, so 15746Hz, where
-		// MSXTurboRPCM has 15700Hz
-		Clock<3579545 * 6, 1364> clock{EmuTime::zero()};
+		Clock<3579545, 228> clock{EmuTime::zero()}; // 15700Hz
 		// The level the double buffer takes at the next tick is written to
 		// the DAC ahead. Until then, when that is and the level before it.
 		EmuTime aheadTime = EmuTime::zero();
@@ -208,6 +222,7 @@ private:
 		uint8_t sample = 127;   // port 0, the first stage of the double buffer
 		uint8_t buffered = 127; // the second stage
 		uint8_t control = 0;
+		uint8_t counter = 0; // port 0, as of the last sync
 	};
 
 	SCC scc;
@@ -224,6 +239,9 @@ private:
 	// The 1-bit sound: bit 7 of port C of the MSX's own PPI, the key click.
 	DACSound16S keyclick;
 	bool keyclickOn = false;
+	// Until then a pulse goes on, even when the MSX has ended it. Not in the
+	// savestate: a pulse that is loaded can come out up to 12us shorter.
+	EmuTime keyclickEnd = EmuTime::zero();
 
 	// the registers of the digital mixer, laid out as in Y8960Cartridge.cc
 	std::array<uint8_t, 0x2E> mixer{};
@@ -250,6 +268,7 @@ private:
 	bool romFunction = false;
 };
 SERIALIZE_CLASS_VERSION(Y8960Cartridge, 2);
+SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 2);
 
 } // namespace openmsx
 
