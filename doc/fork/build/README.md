@@ -410,3 +410,12 @@ Win11 機で載せ替えた `main`（`5d77c249a`）を Win10 機で組んだ。3
 - **スモークテスト（確認済み）**: `-testconfig -machine C-BIOS_MSX2+ -ext HRA_Y8960` が終了コード 0。ユーザーデータの
   `machines` の C-BIOS は旧いまま
 - 旧い版の tarball とソースは `derived/3rdparty/` に残したまま
+
+### 2026-12-21（Win11 機、`vswhere -latest` が返す VS が替わっていた）
+
+- `vswhere -latest` が Community（ツールチェイン 14.52.37025）を返すようになっていた。2026-11-13 に組んだ 3rdparty は
+  Professional（14.51.36231）のもの（**確認済み**: 当時のログの `cl.exe` のパス）。版の違う組み合わせを避け、Professional の MSBuild を
+  パスで指定して本体だけを組んだ。混ぜたときにどうなるかは**未検証**。Community で組むなら 3rdparty から組み直す
+- 3rdparty は組み直していない。2026-11-13 からの `build/3rdparty` と `build/packages.py` の変更は、Developer 構成と pkgconf（make で組む
+  環境の道具）だけ（**確認済み**: `git diff`）
+- **openMSX 本体（確認済み）**: `-t:Rebuild` で 0 エラー / 88 警告 / 9 分 27 秒。`LNK4286` は 0 件
