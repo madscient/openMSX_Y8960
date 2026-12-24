@@ -419,3 +419,11 @@ Win11 機で載せ替えた `main`（`5d77c249a`）を Win10 機で組んだ。3
 - 3rdparty は組み直していない。2026-11-13 からの `build/3rdparty` と `build/packages.py` の変更は、Developer 構成と pkgconf（make で組む
   環境の道具）だけ（**確認済み**: `git diff`）
 - **openMSX 本体（確認済み）**: `-t:Rebuild` で 0 エラー / 88 警告 / 9 分 27 秒。`LNK4286` は 0 件
+
+### 2026-12-24（Win11 機、SDL3 3.4.22 への更新）
+
+- 上流が SDL3 を 3.4.18 から 3.4.22 に上げたので、`thirdparty_download.py` を走らせ、3rdparty から組み直した。MSBuild は `vswhere -latest` が
+  返す Community のもの。3rdparty と本体を同じ VS で組んだので、2026-12-21 の版の混在は無い
+- **取得（確認済み）**: 全部通った。69 秒
+- **3rdparty（確認済み）**: `-t:Rebuild` で 0 エラー / 220 警告 / 1 分 58 秒。`LNK4286` は 0 件
+- **openMSX 本体（確認済み）**: `-t:Rebuild` で 0 エラー / 82 警告 / 9 分 56 秒。`LNK4286` は 0 件
