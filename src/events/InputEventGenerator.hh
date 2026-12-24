@@ -11,6 +11,11 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+
+#ifdef _WIN32
+#include <vector>
+#endif
 
 namespace openmsx {
 
@@ -54,7 +59,9 @@ private:
 	void startTextInput();
 	void handle(SDL_Event& evt);
 	void handleKeyDown(SDL_KeyboardEvent key, uint32_t unicode);
+	void handleKeyDownWithText(const SDL_KeyboardEvent& key, std::span<const uint32_t> text);
 	void splitText(uint64_t timestamp, const char* utf8);
+	[[nodiscard]] bool takeDeadKey(uint16_t raw);
 	void setGrabInput(bool grab) const;
 
 	// EventListener
@@ -91,6 +98,13 @@ private:
 	// fractional part of the relative mouse motion, not yet passed on
 	float motionFractionX = 0.0f;
 	float motionFractionY = 0.0f;
+
+#ifdef _WIN32
+	static bool SDLCALL windowsMessageHook(void* userdata, MSG* msg);
+	// Scan codes (as in the 'raw' field of SDL's key events) of dead key
+	// presses whose key events are still in SDL's queue.
+	std::vector<uint16_t> deadKeyScanCodes;
+#endif
 
 	// only for Android
 	static inline bool androidButtonA = false;

@@ -14,6 +14,12 @@
 
 #include <cmath>
 #include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <algorithm>
+#include <windows.h>
+#endif
 
 namespace openmsx {
 
@@ -28,11 +34,49 @@ InputEventGenerator::InputEventGenerator(CommandController& commandController,
 	, escapeGrabCmd(commandController)
 {
 	eventDistributor.registerEventListener(EventType::WINDOW, *this);
+#ifdef _WIN32
+	SDL_SetWindowsMessageHook(windowsMessageHook, this);
+#endif
 }
 
 InputEventGenerator::~InputEventGenerator()
 {
+#ifdef _WIN32
+	SDL_SetWindowsMessageHook(nullptr, nullptr);
+#endif
 	eventDistributor.unregisterEventListener(EventType::WINDOW, *this);
+}
+
+#ifdef _WIN32
+bool SDLCALL InputEventGenerator::windowsMessageHook(void* userdata, MSG* msg)
+{
+	// SDL3 doesn't tell whether a key is a dead key, but Windows does: the
+	// key press message of a dead key is followed by a WM_DEADCHAR message
+	// (instead of WM_CHAR), with the same scan code. Remember that scan
+	// code in the form that SDL puts in the 'raw' field of its key event.
+	if (msg->message == one_of(UINT(WM_DEADCHAR), UINT(WM_SYSDEADCHAR))) {
+		auto& self = *static_cast<InputEventGenerator*>(userdata);
+		auto keyFlags = HIWORD(msg->lParam);
+		uint16_t scanCode = LOBYTE(keyFlags) & ~0x80;
+		if (keyFlags & KF_EXTENDED) scanCode |= 0xE000;
+		self.deadKeyScanCodes.push_back(scanCode);
+	}
+	return true; // let SDL process the message as usual
+}
+#endif
+
+bool InputEventGenerator::takeDeadKey([[maybe_unused]] uint16_t raw)
+{
+#ifdef _WIN32
+	// SDL processes the WM_DEADCHAR message of a key while collecting events,
+	// so before the key event comes out of its queue.
+	if (auto it = std::ranges::find(deadKeyScanCodes, raw);
+	    it != deadKeyScanCodes.end()) {
+		deadKeyScanCodes.erase(it);
+		return true;
+	}
+#endif
+	return false;
 }
 
 void InputEventGenerator::wait()
@@ -60,6 +104,13 @@ void InputEventGenerator::startTextInput()
 	eventDistributor.distributeEvent(TextInputStartedEvent());
 }
 
+// Keys that never produce text of their own: Backspace, Tab, Enter, Escape and
+// Delete (their keycodes are control characters).
+static constexpr bool producesNoText(SDL_Keycode key)
+{
+	return (key < 0x20) || (key == 0x7F);
+}
+
 void InputEventGenerator::poll(std::optional<int> timeoutMs)
 {
 	startTextInput();
@@ -72,15 +123,15 @@ void InputEventGenerator::poll(std::optional<int> timeoutMs)
 	// Though our MSX keyboard emulation code needs to relate KEYDOWN
 	// events with the associated unicode. We try to mimic this by the
 	// following heuristic:
-	//   When two successive events in a single batch (so, the same
-	//   invocation of poll()) are KEYDOWN followed by TEXTINPUT, then copy
-	//   the unicode (of the first character) of the TEXT event to the
-	//   KEYDOWN event.
-	// Implementing this requires a lookahead of 1 event. So the code below
-	// deals with a 'current' and a 'previous' event, and keeps track of
-	// whether the previous event is still pending (not yet processed).
+	//   When, in a single batch (so, the same invocation of poll()), a
+	//   KEYDOWN event is directly followed by TEXTINPUT events, then the
+	//   last character of that text belongs to the key (see
+	//   handleKeyDownWithText()).
+	// Implementing this requires a lookahead. So the code below keeps the
+	// KEYDOWN event pending (not yet processed) while collecting the text
+	// that follows it.
 	//
-	// In a previous version we also added the constraint that these two
+	// In a previous version we also added the constraint that these
 	// consecutive events must have the same timestamp, but that had mixed
 	// results:
 	// - on Linux it worked fine
@@ -94,9 +145,17 @@ void InputEventGenerator::poll(std::optional<int> timeoutMs)
 	// listener (console > hotkey > msx).
 
 	SDL_Event event1, event2;
-	auto* prev = &event1;
+	auto* prev = &event1; // the pending KEYDOWN event
 	auto* curr = &event2;
 	bool pending = false;
+	std::vector<uint32_t> keyText; // text that directly follows the pending KEYDOWN
+
+	auto handlePending = [&] {
+		if (!pending) return;
+		pending = false;
+		handleKeyDownWithText(prev->key, keyText);
+		keyText.clear();
+	};
 
 	// For the first event, optionally wait with timeout. This allows
 	// efficient blocking when the emulator is paused, waking immediately
@@ -116,21 +175,16 @@ void InputEventGenerator::poll(std::optional<int> timeoutMs)
 		if (curr->type == one_of(SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP)) {
 			curr->key.key = SDLKey::keycodeOrFromScancode(curr->key.key, curr->key.scancode);
 		}
-		if (pending) {
-			pending = false;
-			if ((prev->type == SDL_EVENT_KEY_DOWN) && (curr->type == SDL_EVENT_TEXT_INPUT)) {
-				const char* utf8 = curr->text.text;
-				auto unicode = utf8::unchecked::next(utf8);
-				handleKeyDown(prev->key, unicode);
-				if (unicode) { // possibly there are more characters
-					splitText(curr->text.timestamp, utf8);
-				}
-				eventDistributor.distributeEvent(TextEvent(*curr));
-				continue;
-			} else {
-				handle(*prev);
+		if (pending && (curr->type == SDL_EVENT_TEXT_INPUT)) {
+			// (SDL frees the text when the next event is polled.)
+			const char* utf8 = curr->text.text;
+			while (auto unicode = utf8::unchecked::next(utf8)) {
+				keyText.push_back(unicode);
 			}
+			eventDistributor.distributeEvent(TextEvent(*curr));
+			continue;
 		}
+		handlePending();
 		if (curr->type == SDL_EVENT_KEY_DOWN) {
 			pending = true;
 			std::swap(curr, prev);
@@ -138,9 +192,11 @@ void InputEventGenerator::poll(std::optional<int> timeoutMs)
 			handle(*curr);
 		}
 	}
-	if (pending) {
-		handle(*prev);
-	}
+	handlePending();
+#ifdef _WIN32
+	// All key events that SDL made so far have been handled.
+	deadKeyScanCodes.clear();
+#endif
 }
 
 void InputEventGenerator::setNewOsdControlButtonState(unsigned newState)
@@ -292,10 +348,28 @@ void InputEventGenerator::handleKeyDown(SDL_KeyboardEvent key, uint32_t unicode)
 		memcpy(&evt.key, &key, sizeof(key));
 		evt.key.mod = normalizeModifier(key.key, key.mod);
 		evt.key.reserved = unicode;
+		if (takeDeadKey(key.raw)) evt.key.reserved |= KeyEvent::DEAD_KEY;
 		Event event = KeyDownEvent(evt);
 		triggerOsdControlEventsFromKeyEvent(SDLKey::create(key.key, key.scancode, true, key.mod), key.repeat);
 		eventDistributor.distributeEvent(std::move(event));
 	}
+}
+
+void InputEventGenerator::handleKeyDownWithText(
+	const SDL_KeyboardEvent& key, std::span<const uint32_t> text)
+{
+	// The last character belongs to the key itself. Any characters before
+	// it come from an earlier dead key that couldn't be combined with this
+	// key, e.g. on the US-International layout '"' followed by 'c' gives
+	// the text '"c'. Pass those on as text without a key, before the key.
+	// Keys that never produce text of their own (e.g. Enter) get none, so
+	// '"' followed by Enter gives '"' and then Enter.
+	auto keyChars = (text.empty() || producesNoText(key.key)) ? 0 : 1;
+	for (auto unicode : text.first(text.size() - keyChars)) {
+		eventDistributor.distributeEvent(
+			KeyDownEvent::create_for_unicode(key.timestamp, unicode));
+	}
+	handleKeyDown(key, keyChars ? text.back() : 0);
 }
 
 void InputEventGenerator::splitText(uint64_t timestamp, const char* utf8)

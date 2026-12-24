@@ -53,7 +53,7 @@
 #include "stl.hh"
 #include "strCat.hh"
 
-#include <CustomFont.ii> // icons for ImGuiFileDialog
+#include <CustomFont.ii> // icons
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
@@ -400,6 +400,29 @@ bool ImGuiManager::signalEvent(const Event& event)
 			return false;
 		}
 		const SDL_Event& sdlEvent = evt->getSdlEvent();
+		if (openFile->isDialogOpen()) {
+			// Block keyboard and mouse input for both ImGui and the MSX.
+			// (Hotkeys that aren't bound with '-msx' are handled before this,
+			// so they still work. Joystick events don't pass through here.)
+			// Still pass key/button releases to ImGui, so that nothing remains
+			// pressed. And pass mouse motion, so that ImGui knows where the
+			// mouse is when the dialog closes (e.g. when it disappears from
+			// under the mouse).
+			switch (sdlEvent.type) {
+			case SDL_EVENT_KEY_DOWN:
+				if (sdlEvent.key.key == SDLK_ESCAPE) openFile->abandonDialog();
+				return true;
+			case SDL_EVENT_MOUSE_WHEEL:
+			case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_TEXT_INPUT:
+				return true;
+			case SDL_EVENT_MOUSE_MOTION:
+			case SDL_EVENT_KEY_UP: case SDL_EVENT_MOUSE_BUTTON_UP:
+				ImGui_ImplSDL3_ProcessEvent(&sdlEvent);
+				return true;
+			default:
+				break;
+			}
+		}
 		ImGui_ImplSDL3_ProcessEvent(&sdlEvent);
 		if ((io.WantCaptureMouse &&
 		     sdlEvent.type == one_of(SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_WHEEL,
@@ -526,9 +549,6 @@ void ImGuiManager::paintImGui(bool msxDisplayAreaFocused)
 	}
 	for (auto* part : parts) {
 		part->paint(motherBoard);
-	}
-	if (openFile->mustPaint(ImGuiOpenFile::Painter::MANAGER)) {
-		openFile->doPaint();
 	}
 
 	auto drawMenu = [&]{
