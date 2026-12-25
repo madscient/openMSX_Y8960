@@ -1,7 +1,7 @@
-# OPL2 のポートの選択と、turboR PCM のレジスタと区切りの数が、セーブステートを越えて残るかの回帰テスト。
+# OPL2 のポートの選択と、turboR PCM のレジスタ、区切りの数、比較器が持つ値が、セーブステートを越えて残るかの回帰テスト。
 #
 #   T_MODE=save T_NAME=<名前> T_OUT=<dir> openmsx -machine C-BIOS_MSX2+ -ext HRA_Y8960 -script mmio-state.tcl
-#     7FFFh = 11h、7FE1h = 0Ah にして、7FE0h の数が 2 の間に保存する
+#     7FFFh = 11h、7FE1h = 1Ah にし、比較器に 40h を持たせて、7FE0h の数が 2 の間に保存する
 #   T_MODE=load T_NAME=<名前> T_OUT=<dir> openmsx -machine C-BIOS_MSX2+ -ext HRA_Y8960 -script mmio-state.tcl
 #     読み込んで、レジスタとポートを見る。7FE0h の数は、電源投入（時刻 0）から数えた区切りの数の下位 2 ビット
 #     のまま進んでいるかを 100 回見る
@@ -36,6 +36,8 @@ proc do_save {} {
 	cw 0x7FFF 0x11
 	cw 0x7FE1 0x0A
 	cw 0x7FE0 0x40 ;# 7FE1h の b3 が 1 なので、数は 0 に戻らない
+	cw 0x7FE1 0x02 ;# 比較器の相手を D/A の値 40h にして、
+	cw 0x7FE1 0x1A ;# 持つ
 	# 次に数が 2 になる区切りの、半分だけ後
 	set t [ticks]
 	set n [expr {4 * (floor($t / 4.0) + 1) + 2.5}]
@@ -55,7 +57,11 @@ proc do_load {} {
 		exit
 	}
 	check "7FFFh" [format 0x%02X [cr 0x7FFF]] 0x11
-	check "7FE1h, bits 0-6" [format 0x%02X [expr {[cr 0x7FE1] & 0x7F}]] 0x0A
+	check "7FE1h, bits 0-6" [format 0x%02X [expr {[cr 0x7FE1] & 0x7F}]] 0x1A
+	foreach {v want} {0x40 1 0x41 0} {
+		cw 0x7FE0 $v
+		check "7FE0h = $v against the 40h held, 7FE1h bit 7" [expr {[cr 0x7FE1] >> 7}] $want
+	}
 	check "Y8960 at C2h" [expr {"Y8960" in [machine_info input_port 0xC2]}] 1
 	check "Y8960 at C0h" [expr {"Y8960" in [machine_info input_port 0xC0]}] 0
 	set ::n 0

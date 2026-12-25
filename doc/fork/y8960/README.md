@@ -52,11 +52,11 @@ Y8960 カートリッジのエミュレーションを openMSX に追加する�
 | `tests/check-pcm-keyclick.py` | 上記の判定 |
 | `tests/pcm-state.tcl` | turboR PCM と 1 ビット音の状態がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
 | `tests/check-pcm-state.py` | 上記の読み込みの回の判定。`v1` を付けると、PCM と 1 ビット音を持たない版で保存したものを読んだ回として見る |
-| `tests/pcm-mmio.tcl` | turboR PCM のメモリマップド I/O（7FE0h / 7FE1h）の回帰テスト。読み出し値、出現条件、7FE0h の数の周期と書いて 0 に戻ること、ダブルバッファの値が移る時刻、CPU の読みキャッシュ |
+| `tests/pcm-mmio.tcl` | turboR PCM のメモリマップド I/O（7FE0h / 7FE1h）の回帰テスト。読み出し値、出現条件、7FE0h の数の周期と書いて 0 に戻ること、ダブルバッファの値が移る時刻、比較器の相手とその保持、CPU の読みキャッシュ |
 | `tests/pcm-mute.tcl` | A5h の b1 が Y8960 の音を全部ミュートし、起動時とリセットの後もミュートされていることの回帰テスト。`T_MODE=run` と `T_MODE=load` の 2 回で走らせる。WAV を書き出す |
 | `tests/check-pcm-mute.py` | 上記の判定 |
 | `tests/opl2-ports.tcl` | I/O Enabler2 (7FFFh) の b4 による OPL2 のポートの選択（C0h/C1h と C2h/C3h）の回帰テスト。どの値からどの値へ移っても閉じ忘れが無いこと、リセット、CPU の読み書き |
-| `tests/mmio-state.tcl` | 上の 2 つの状態と 7FE0h の数がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
+| `tests/mmio-state.tcl` | 上の 2 つの状態と 7FE0h の数、比較器が持つ値がセーブステートを越えて残ることの回帰テスト。`T_MODE=save` と `T_MODE=load` の 2 回で走らせる |
 | `tests/keyclick-short.tcl` | 1 ビット音の短いパルスが 512 クロック（約 11.9us）まで延びることの回帰テスト。WAV と書き込みの時刻を書き出す |
 | `tests/check-keyclick-short.py` | 上記の判定。パルスの面積から幅を測る |
 | `tests/opll-rhythm-phase.tcl` | OPLL の楽音とリズム音を逆相で混ぜることの回帰テスト。チャンネルの録音と最終ミックスを同時に録る |

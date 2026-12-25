@@ -176,20 +176,20 @@ private:
 	  * through their memory mapped registers:
 	  *   0: write: the sample
 	  *      read: bits 1-0 count the ticks of the clock since the last write
+	  *      that was done with bit 3 of the control clear
 	  *   1: control: bit 0 the double buffer (else the single buffer),
 	  *      bit 1 sound on, bit 2 the filter, bit 3 the input instead of
-	  *      the samples, bit 4 hold the input;
-	  *      read: the same, and in bit 7 the comparator for A/D conversion
+	  *      the samples, bit 4 hold;
+	  *      read: the same, and in bit 7 the comparator for A/D conversion:
+	  *      whether the level that bit 3 selects, or the one that bit 4
+	  *      holds, is at least the level of the sample
 	  * The double buffer passes a sample on at the next tick of a clock that
 	  * runs on from the reset.
 	  * While bit 1 is clear, as after a reset, the whole cartridge is silent,
 	  * not only the PCM.
 	  *
 	  * The cartridge is meant to have the PCM of the turbo R, see
-	  * MSXTurboRPCM. Its hardware doesn't yet: there bit 0 is the other way
-	  * around, bit 1 mutes only the PCM, the clock has 15746Hz, a write never
-	  * restarts the count, and the comparator only works with bit 3 set and
-	  * bit 2 clear.
+	  * MSXTurboRPCM. Its hardware has no filter: bit 2 does nothing.
 	  */
 	class Pcm
 	{
@@ -212,6 +212,7 @@ private:
 		void sync(EmuTime time);
 		void update(EmuTime time);
 		[[nodiscard]] int16_t level(uint8_t value) const;
+		[[nodiscard]] uint8_t comparatorInput(uint8_t dacValue) const;
 
 		DACSound16S dac;
 		Clock<3579545, 228> clock{EmuTime::zero()}; // 15700Hz
@@ -221,6 +222,7 @@ private:
 		int16_t aheadFrom = 0;
 		uint8_t sample = 127;   // port 0, the first stage of the double buffer
 		uint8_t buffered = 127; // the second stage
+		uint8_t held = 127;     // while bit 4 of the control is set, what the comparator compares with
 		uint8_t control = 0;
 		uint8_t counter = 0; // port 0, as of the last sync
 	};
@@ -268,7 +270,7 @@ private:
 	bool romFunction = false;
 };
 SERIALIZE_CLASS_VERSION(Y8960Cartridge, 2);
-SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 2);
+SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 3);
 
 } // namespace openmsx
 

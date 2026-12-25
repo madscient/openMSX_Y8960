@@ -11,7 +11,7 @@
 #   pcm_dbl      A5h=03h（ダブルバッファ）で同じ
 #   pcm_mute     A5h=01h（ミュート）で同じ。無音
 #   pcm_sel      A4h=7Fh（出力 0）のまま、A5h を 0Ah（SEL=1）と 02h で交互に。無音（入力は
-#                繋がっていない）。実機は SEL=1 で +127 の直流を出すので、実機どおりなら矩形波になる
+#                繋がっていない）
 #   pcm_mmio     pcm_sq と同じことを、A4h / A5h の代わりに 7FE0h / 7FE1h で
 #   pcm_ssgvol0  SSG の音量 7FF7h=0 で pcm_sq と同じ。PCM には掛からない
 #   pcm_master   マスター 7FFEh=64 で pcm_sq と同じ。-6dB

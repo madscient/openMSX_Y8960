@@ -5,22 +5,22 @@
 # 出力先は環境変数 Y8960_TEST_OUT のディレクトリ（未設定ならカレント）。pcm-mmio.txt を書き出す。
 # **判定は最終行の RESULT を見る。** openmsx は Tcl の `exit` に渡した値をプロセスの終了コードにしない。
 #
-# 番地と出現条件、読めるビットは、カートリッジの v0.9.20 の RTL（tr_pcm.v、y8960_address_decode.v とその
+# 番地と出現条件、読めるビット、振る舞いは、カートリッジの v0.9.23 の RTL（tr_pcm.v、y8960_address_decode.v とその
 # テストベンチ）から取った:
 # - 7FE0h / 7FE1h は A4h / A5h と同じレジスタ。メモリの側だけが読める（A4h / A5h の読みには応じない）
 # - 7FE1h は b0-b4 が書いた値、b5-b6 が 0、b7 が比較器
 # - 7FE0h は b0-b1 が区切りごとに 1 進む数、b2-b7 が 0。区切りはリセットから回り、書き込みでは揃え直さない
 # - 出る条件は 7FF0h-7FFFh の窓と同じ（RAM モードでないか、BANK1 が ROM バンク）。外れれば RAM か SCC
 #
-# 振る舞いは turboR の PCM に合わせる（ユーザーの決定。計画文書 §8 の (74)）。v0.9.21 の RTL と違うところ:
-# - b0 は 1 がダブルバッファ（RTL は 0）
-# - 区切りは 3.579545MHz の 228 クロック（RTL は 21.47727MHz の 1364 クロック。0.3% 短い）
+# - b0 は 1 がダブルバッファ
+# - 区切りは 3.579545MHz の 228 クロック（RTL は同じ長さを 21.47727MHz の 1368 クロックで数える）
 # - 7FE0h の数は、7FE0h か A4h に書くと 0 に戻る。SEL = 1（A5h の b3、録音）の間は戻らない。turboR の
-#   BIOS の再生と録音がそれぞれに頼っている。RTL はどちらでも戻さない
-# - b7 は、SEL・FILT・SMPL によらず、D/A の値が 7Fh 以下なら 1。RTL は SEL = 1・FILT = 0 のときだけそうなる
+#   BIOS の再生と録音がそれぞれに頼っている
+# - b7 は、D/A の値が、比べる相手の値以下なら 1。相手は、SEL = 0 なら D/A の値そのもの（いつも 1）、SEL = 1 なら
+#   入力。入力は繋がっていないので 7Fh。SMPL（b4）= 1 の間は、1 にしたときの相手のまま。FILT（b2）は効かない
 #
-# ほかの項目で b7 を使うのは、SEL = 1・FILT = 0（A5h の b3 が 1、b2 が 0）のときだけ。入力は繋がっていないので
-# 7Fh と比べることになり、D/A の値が 7Fh 以下なら 1。これで、書いた値がいつ 2 段目に移るかも見える。
+# ほかの項目で b7 を使うのは、SEL = 1・SMPL = 0 のときだけ。D/A の値が 7Fh 以下なら 1 なので、書いた値がいつ
+# 2 段目に移るかが見える。
 #
 # スロット 1 は C-BIOS_MSX2+ に固有で、機種を変えたら調べ直すこと。
 
@@ -72,13 +72,42 @@ proc registers {} {
 		io 0xA4 [expr {$v ^ 0xFF}]
 		check "single buffer, A4h = the complement, bit 7" [comp] [expr {1 - $want}]
 	}
-	# SEL・FILT・SMPL のどの組でも、無音の入力と比べる
-	foreach c {0x02 0x06 0x0A 0x0E 0x12 0x16 0x1A 0x1E} {
+}
+
+# 8 つの値（00 3F 40 7F 80 BF C0 FF）を書いて読んだ b7 を、左から並べる。1 が続くのは比べる相手の値まで
+proc comps {} {
+	set got {}
+	foreach v {0x00 0x3F 0x40 0x7F 0x80 0xBF 0xC0 0xFF} { cw 0x7FE0 $v ; append got [comp] }
+	scan $got %b
+}
+proc comparator {} {
+	foreach {c want} {0x02 0xFF 0x06 0xFF 0x0A 0xF0 0x0E 0xF0} {
 		cw 0x7FE1 $c
-		set got {}
-		foreach v {0x00 0x3F 0x40 0x7F 0x80 0xBF 0xC0 0xFF} { cw 0x7FE0 $v ; append got [comp] }
-		check "7FE1h = $c, bit 7 for 8 values" [scan $got %b] 0xF0
+		check "7FE1h = $c, bit 7 for 8 values" [comps] $want
 	}
+	cw 0x7FE1 0x02
+	cw 0x7FE0 0x40
+	# D/A の値 40h を持ったまま、b4 以外のビットを変える
+	foreach c {0x12 0x16 0x1A 0x1E 0x12} {
+		cw 0x7FE1 $c
+		check "  40h held from the DAC, 7FE1h = $c" [comps] 0xE0
+	}
+	cw 0x7FE1 0x0A
+	check "  let go" [comps] 0xF0
+	# 入力の 7Fh を持ったまま
+	foreach c {0x1A 0x12} {
+		cw 0x7FE1 $c
+		check "  the input held, 7FE1h = $c" [comps] 0xF0
+	}
+	# b3 と b4 を一度に変えると、変える前の b3 の相手を持つ
+	cw 0x7FE1 0x02
+	cw 0x7FE0 0xBF
+	cw 0x7FE1 0x1A
+	check "BFh held from the DAC by 7FE1h = 02h, 1Ah" [comps] 0xFC
+	cw 0x7FE1 0x0A
+	cw 0x7FE0 0x00
+	cw 0x7FE1 0x12
+	check "the input held by 7FE1h = 0Ah, 12h" [comps] 0xF0
 }
 
 # RAM モードでは、BANK1 が ROM バンクのときだけ窓が出る
@@ -179,8 +208,30 @@ proc double {} {
 		} else {
 			check "double buffer: the value moves on at a tick, misses" $::dbl_bad 0
 			check "  with cases before and after a tick" [expr {$::dbl_before > 10 && $::dbl_after > 10}] 1
-			clear_start
+			double_hold_start
 		}
+	}
+}
+
+# ダブルバッファで持つのは 2 段目の値。書いた値が 2 段目に移る前と後で、40h と C0h を持つはず
+proc double_hold_start {} {
+	cw 0x7FE1 0x03
+	cw 0x7FE0 0x40
+	after time [expr {2 * $::TICK}] double_hold
+}
+proc double_hold {} {
+	if {[near_tick]} { after time 0.00001 double_hold ; return }
+	cw 0x7FE0 0xC0
+	cw 0x7FE1 0x13
+	cw 0x7FE1 0x12
+	check "double buffer: the second stage held, before a tick" [comps] 0xE0
+	cw 0x7FE1 0x03
+	cw 0x7FE0 0xC0
+	after time [expr {1.5 * $::TICK}] {
+		cw 0x7FE1 0x13
+		cw 0x7FE1 0x12
+		check "  after a tick" [comps] 0xFE
+		clear_start
 	}
 }
 
@@ -285,6 +336,7 @@ after time 2 {
 	reg PC 0xE000
 	after time 0.01 {
 		registers
+		comparator
 		windows
 		count_start
 	}

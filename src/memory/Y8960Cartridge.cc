@@ -778,7 +778,7 @@ Y8960Cartridge::Pcm::Pcm(const DeviceConfig& config, const std::string& name)
 void Y8960Cartridge::Pcm::reset(EmuTime time)
 {
 	clock.reset(time);
-	sample = buffered = 127;
+	sample = buffered = held = 127;
 	control = 0;
 	counter = 0;
 	update(time);
@@ -789,16 +789,25 @@ uint8_t Y8960Cartridge::Pcm::peekPort(bool port, EmuTime time) const
 	auto ticks = clock.getTicksTill(time);
 	if (!port) return uint8_t((counter + ticks) & 3);
 
-	// The comparator tells whether the input is at least the value that the
-	// DAC has. The input is silent, see level().
 	auto value = (!(control & 0x01) || (ticks != 0)) ? sample : buffered;
-	return uint8_t(((value <= 127) ? 0x80 : 0x00) | control);
+	return uint8_t(((value <= comparatorInput(value)) ? 0x80 : 0x00) | control);
+}
+
+// The level that the comparator compares with, as the value for which the DAC
+// puts out that level.
+uint8_t Y8960Cartridge::Pcm::comparatorInput(uint8_t dacValue) const
+{
+	if (control & 0x10) return held;
+	return (control & 0x08) ? 127 : dacValue; // the input is silent, see level()
 }
 
 void Y8960Cartridge::Pcm::writePort(bool port, uint8_t value, EmuTime time)
 {
 	sync(time);
 	if (port) {
+		if (value & 0x10) {
+			held = comparatorInput((control & 0x01) ? buffered : sample);
+		}
 		control = value & 0x1F;
 	} else {
 		sample = value;
@@ -844,9 +853,7 @@ void Y8960Cartridge::Pcm::update(EmuTime time)
 int16_t Y8960Cartridge::Pcm::level(uint8_t value) const
 {
 	if (!(control & 0x02)) return 0; // muted
-	// The cartridge leaves the input unconnected and means it to be silent.
-	// Its hardware puts out 127 for it, a DC level, which isn't emulated.
-	if (control & 0x08) return 0;
+	if (control & 0x08) return 0; // the cartridge leaves the input unconnected
 	return narrow<int16_t>((127 - int(value)) * PCM_FACTOR);
 }
 
@@ -865,6 +872,9 @@ void Y8960Cartridge::Pcm::serialize(Archive& ar, unsigned version)
 	             "control",  control);
 	if (ar.versionAtLeast(version, 2)) {
 		ar.serialize("counter", counter);
+	}
+	if (ar.versionAtLeast(version, 3)) {
+		ar.serialize("held", held);
 	}
 }
 
