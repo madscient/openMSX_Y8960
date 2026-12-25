@@ -1493,6 +1493,129 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 - 物差しの注意: ビルドと並べて回した土台の 1 回だけ、`mixer-volume` の録音 5 本が違う中身になった。静かなときに回すと、どちらの exe も 4 回とも
   同じ中身になる。原因は調べていない。録音を比べる回は、ほかの重い処理と並べない
 - **確かめていないこと**: 実物の turboR と実物のカートリッジとの比較
+- **別のマシンから出すときの手順**: 上流の先頭が `8580ee336` から進んでいないかを見る（進んでいて、下の 3 ファイルか `DACSound` に触れていれば組み直して
+  試す）。上流の先頭から枝 `y8960-v0923` を切り、下の差分で 2 つのコミットを作る。origin に push し、下の題と本文で PR を出す。
+  コミット文に `Co-Authored-By` は付けない
+
+#### (79) の PR の題と本文
+
+````markdown
+Fix the recording rate of the turbo R PCM; Y8960: follow firmware v0.9.20 to v0.9.23
+
+Two independent commits: a fix for recording with the turbo R PCM, and the changes in firmware v0.9.20 to v0.9.23 of the Y8960 cartridge (hra1129/Y8960_Cartridge).
+
+## 1. MSXTurboRPCM: don't reset the counter while recording
+
+Every write to A4h reset the 15.7kHz counter. While recording (bit 3 of A5h set) such a write is the compare value for the A/D conversion. The BIOS does eight of them per sample and needs the counter to run on, so recordings didn't get the requested rate: with `_PCMREC`, a 500Hz sine from `wavinput` was recorded as 875, 375, 292 and 125Hz at rates 0 to 3. Now it's 500Hz at all four.
+
+That the counter runs on while recording follows from what the BIOS does. I haven't measured it on a real turbo R.
+
+## 2. Y8960: follow firmware v0.9.20 to v0.9.23
+
+- **Bit 1 of A5h now mutes the whole cartridge**, not only its PCM, and it's clear after a reset. **So the cartridge is silent until software sets that bit.** The BIOS of a turbo R does that when it boots; on other machines the program has to.
+- The PCM now works like the turbo R's: bit 0 of A5h set is the double buffer (it was the other way around), a write to A4h resets the counter except while recording, and the clock is 15700Hz instead of 15746Hz.
+- The PCM can be read at 7FE0h/7FE1h: the counter, the control bits and the comparator. A4h/A5h stay write-only.
+- Bit 4 of 7FFFh moves the OPL2 ports from C0h/C1h to C2h/C3h.
+- A pulse of the 1-bit sound lasts at least 11.9us.
+
+This follows the RTL of the cartridge; I haven't compared it with the real one. Older savestates still load.
+
+## Testing
+
+- turbo R recording: Panasonic FS-A1ST and FS-A1GT, all four rates. Saving and loading in the middle of a recording gives the same samples.
+- The Y8960 regression tests in my fork ([doc/fork/y8960/tests](https://github.com/madscient/openMSX_Y8960/tree/main/doc/fork/y8960/tests)) pass. The ones for the changes above fail without this branch.
+- The recordings of the other sound chips in those tests are identical with and without this branch.
+````
+
+#### (79) のコミット 1
+
+````text
+MSXTurboRPCM: don't reset the counter while recording
+
+A write to A4h reset the 15.7kHz counter. While recording (bit 3 of A5h
+set) such a write is the compare value for the A/D conversion. The BIOS
+does eight of them per sample and needs the counter to run on, so
+recordings with _PCMREC didn't get the requested rate: a 500Hz sine was
+recorded as 875, 375, 292 and 125Hz at rates 0 to 3.
+
+The last reset can now be more than one tick ago when the DAC is written,
+so the next tick is no longer always the first one after 'reference'.
+````
+
+````diff
+diff --git a/src/sound/MSXTurboRPCM.cc b/src/sound/MSXTurboRPCM.cc
+index db5bccbb3..c81198ccb 100644
+--- a/src/sound/MSXTurboRPCM.cc
++++ b/src/sound/MSXTurboRPCM.cc
+@@ -71,13 +71,15 @@ void MSXTurboRPCM::writeIO(uint16_t port, byte value, EmuTime time)
+ 	case 0:
+ 		// While playing: sample value
+ 		//       recording: compare value
+-		// Resets counter
+-		reference.advance(time);
++		// Resets counter, but only while playing: when recording, the
++		// turbo R BIOS writes 8 compare values per sample and needs the
++		// counter to run on.
++		if (!(status & 0x08)) reference.advance(time); // SEL
+ 		DValue = value;
+ 		if (status & 0x02) { // not muted
+ 			assert(reference.getTime() <= time);
+ 			auto time2 = (status & 0x01) // BUFF
+-			           ? reference.getFastAdd(1) // value only updates on the next clock
++			           ? reference + (reference.getTicksTill(time) + 1) // value only updates on the next clock
+ 			           : time;
+ 			assert(time <= time2);
+ 			dac.writeDAC(DValue, time2);
+````
+
+#### (79) のコミット 2
+
+````text
+Y8960: follow firmware v0.9.20 to v0.9.23
+
+v0.9.20: the registers of the turboR PCM also appear at 7FE0h/7FE1h, where
+they can be read, unlike at A4h/A5h. Bit 4 of the I/O Enabler2 (7FFFh)
+moves the OPL2 ports from C0h/C1h to C2h/C3h.
+
+v0.9.21: a pulse of the 1-bit sound lasts at least 512 clocks of 42.95MHz
+(11.9us). The end of a shorter one is written to the DAC ahead of time, and
+taken back when the next pulse starts before it.
+
+v0.9.22 and v0.9.23 make the PCM work like the turbo R's: bit 0 of A5h set
+is the double buffer, the clock has 15700Hz, a write to A4h resets the
+count except while recording, and the comparator compares with the output
+of the DAC or with the (silent) input. Bit 1 of A5h mutes the whole
+cartridge, also after a reset: there is no sound until it is set. The BIOS
+of a turbo R does that when it boots.
+
+Savestate: version 2 of Y8960Cartridge::Pcm.
+````
+
+`main`（`96da4af48`）の `src/memory/Y8960Cartridge.cc` と `.hh` を写し、次の差を当てる。
+
+````diff
+@@ -871,10 +871,8 @@ void Y8960Cartridge::Pcm::serialize(Archive& ar, unsigned version)
+ 	             "buffered", buffered,
+ 	             "control",  control);
+ 	if (ar.versionAtLeast(version, 2)) {
+-		ar.serialize("counter", counter);
+-	}
+-	if (ar.versionAtLeast(version, 3)) {
+-		ar.serialize("held", held);
++		ar.serialize("held",    held,
++		             "counter", counter);
+ 	}
+ }
+ 
+@@ -270,7 +270,7 @@ private:
+ 	bool romFunction = false;
+ };
+ SERIALIZE_CLASS_VERSION(Y8960Cartridge, 2);
+-SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 3);
++SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 2);
+ 
+ } // namespace openmsx
+````
 
 ### 2026-12-25 (78) — Y8960 の v0.9.23 で RTL の残りが直った。比較器を RTL に合わせ、Win11 機のデプロイ先（`OPENMSX_DIR`）に置いた
 
