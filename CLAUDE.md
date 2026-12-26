@@ -126,8 +126,11 @@ msbuild には `-p:PlatformToolset=v145 -p:VcpkgEnabled=false` が要る。
 ## 7. 出す前に
 
 `sh doc/fork/tools/check-before-push.sh` を通す。
-著者情報、trailer、ローカル固有のパスの混入、未コミット、文書の整合、
-annotated タグが見えていないかを見る。
+著者情報、trailer、ローカル固有のパスと非公開リポジトリの名前の混入、未コミット、
+文書の整合、annotated タグが見えていないかを見る。
+
+公開してよいと決まった非公開リポジトリの名前を初めて書くときだけ、
+`PUBLIC_OK="名前"` を付けて走らせる。`origin/main` に入った後は要らない。
 
 fork に push したオブジェクトは**親リポジトリから SHA で辿れて、後から消せない**。
 点検は push の前にしか意味が無い。

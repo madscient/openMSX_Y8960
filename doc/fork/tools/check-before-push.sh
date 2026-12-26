@@ -8,7 +8,8 @@
 #
 # 探す語をこのファイルに書かないこと。ユーザー名・マシン名・ROM の置き場所は
 # まさに漏らしたくないものであり、検査器に平文で書けば検査器が漏洩源になる。
-# 実行時に環境とジャンクションのリンク先から組み立てる。
+# 実行時に環境とジャンクションのリンク先から組み立てる。非公開リポジトリの名前も
+# 同じで、GitHub から取る。
 # 副産物として、どのマシンでも書き換えずに効く。
 
 set -u
@@ -136,6 +137,54 @@ if [ -n "$homehits" ]; then
 	fail=1
 else
 	echo "  OK"
+fi
+
+echo "== 3-3. 非公開リポジトリの名前 =="
+# 一覧を取れないときと 1 件も返らないときは NG にする。権限の足りないトークンや
+# 別のアカウントの gh は、非公開の分を黙って落とす。0 件を OK にすると素通しになる。
+#
+# origin/main に既に在る名前は、今から止めても取り消せないので知らせるだけにする。
+# 公開してよいと決まった名前を初めて書くときは、PUBLIC_OK="名前" を付けて走らせる。
+# 許した名前をこのファイルに書くと、このファイルが非公開の名前の一覧になる。
+#
+# コミットメッセージも push するオブジェクトなので対象に入れる。
+owner=$(git remote get-url origin 2>/dev/null | sed -n 's#.*github\.com[:/]\([^/]*\)/.*#\1#p')
+privnames=""
+if [ -n "$owner" ]; then
+	privnames=$(gh repo list "$owner" --visibility private --limit 1000 \
+		--json name --jq '.[].name' 2>/dev/null | tr -d '\r')
+fi
+if [ -z "$privnames" ]; then
+	echo "  NG: 非公開リポジトリの一覧を取れない（gh が無い、ログインしていない、または非公開を読めない）"
+	fail=1
+else
+	outgoing=$(
+		(paths=.; added_lines)
+		git log --format=%B $range $notup | sed 's/^/コミットメッセージ: /'
+	)
+	allowed=" $(printf '%s' "${PUBLIC_OK:-}" | tr 'A-Z' 'a-z') "
+	privbad=0
+	for name in $privnames; do
+		low=$(printf '%s' "$name" | tr 'A-Z' 'a-z')
+		hits=$(printf '%s\n' "$outgoing" | match_terms "$low")
+		[ -n "$hits" ] || continue
+		case "$allowed" in *" $low "*)
+			echo "  許可: $name（PUBLIC_OK）"
+			continue ;;
+		esac
+		if git grep -q -I -i -F -e "$name" origin/main; then
+			echo "  注意: $name は非公開だが、origin/main に既に在る"
+			continue
+		fi
+		printf '%s\n' "$hits" | sed 's/^/  /'
+		echo "  NG: 非公開リポジトリの名前 $name が混ざっている"
+		privbad=1
+	done
+	if [ $privbad -eq 0 ]; then
+		echo "  OK ($(printf '%s\n' "$privnames" | wc -l | tr -d ' ') 件と照合)"
+	else
+		fail=1
+	fi
 fi
 
 echo "== 4. 作業ツリー =="
