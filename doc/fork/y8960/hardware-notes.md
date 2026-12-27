@@ -426,8 +426,8 @@ YM2413 に、**チャンネルごとに**プリセット音色バンクを選ぶ
 図で、Mo を MIX Amp の + に、Ro を − に入れ、「MoとRoは逆位相の関係でMIXして下さい」と注記している（**確認済み(読解)**: 図を見た。
 2026-12-09）。逆位相にする理由は書かれていない。2-21 ページの DAC 特性（最大出力振幅・分解能 9 ビット・ノイズ）も極性には触れない。
 
-**RTL 側は未実装**。top が使う `ikaopll_patch/opll.v` は素の IKAOPLL を 2 個並べている
-だけで、BANK レジスタも 4 バンクの音色 ROM も定位も入っていない（**確認済み(読解)**）。
+**RTL の音色 ROM は 4 バンクある**（**確認済み(読解)**: 2026-12-27 に取得した先頭の `ikaopll_patch/IKAOPLL_reg.v`。
+BANK は 40h-48h から取る）。
 
 音色データの出典は "Copyright free OPLL(x) ROM patches" (David Viens,
 Hubert Lamontagne)、CC BY-SA。
