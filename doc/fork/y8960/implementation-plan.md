@@ -1467,6 +1467,31 @@ FitomHwIF の既存の試験パッチ `opl2.json` / `opl2ex.json` は 01h を 00
 
 ## 8. 実行経緯
 
+### 2026-12-27 (89) — `main` のビルドを、Win10 機のデプロイ先（`OPENMSX_DIR`）に置いた。#2395 の枝を片づけた
+
+ユーザーの言葉（言葉どおり）:「ok、デプロイと枝の片づけを両方進めて」
+
+- この項の「このマシン」は Win10 機。前のデプロイは (75) の 12-20 のビルド。Win11 機のデプロイ先は (78) のまま
+- 置いたもの: `8043e8bf7` の作業ツリーから組んだ exe（(88) で試験を通したもの。sha1 `9d55ae462eefc8dc3265a45f01c79b1d14c7d5d4`）と、同じ作業ツリーから
+  `package-release.py` で作った zip（807 ファイル）の中身
+- 比べ方は (57) と同じ。上書き 54 本・追加 9 本・削除 0 本。上書きは exe 1、`doc/cbios.txt` 1、`doc/manual` 5、`share/extensions` 5、
+  `share/machines` 41、`share/scripts` 1。追加は `share/extensions` 3（C-BIOS_MSX-MUSIC の 2 本と `SunriseIDE_Nextor3.xml`）、`share/machines` 6。
+  63 本とも `0a8b97d77` からの差（上流の取り込みと exe）で説明できる（**確認済み**: `git diff --name-only` と名前で突き合わせ、漏れた 3 本は
+  `Contrib/` から作られるもの）
+- 上書きの前に、デプロイ先が 12-20 に置いた中身のままであることを見た（**確認済み**: 799 本の sha1 がすべて一致）。openMSX と Catapult の
+  プロセスは無かった
+- 退避: デプロイ先の全体（851 ファイル）を `derived/dp1227/old` に写してから書いた（**確認済み**: `replace-deployed.py verify` が、退避との差が
+  63 本で plan.json と同じ、zip との差が 0 本、デプロイ先にしか無い 53 本は変わっていないと返した）
+- `share/machines/cbios_sub.rom` は C-BIOS 0.36 で名前が変わり、古いファイルがデプロイ先に残っている。新しい機種定義は使わない。道具は
+  デプロイ先にしか無いものを消さない決まりなので、残した
+- 確かめたこと（**確認済み**: デプロイ先の exe、使い捨ての `OPENMSX_USER_DATA`、`OPENMSX_SYSTEM_DATA` なし）: 版は `openMSX 22.0-unknown`、
+  `-testconfig` は `C-BIOS_MSX2+` と `C-BIOS_MSXturboR_JP` に `HRA_Y8960` を挿した形が 0、存在しない拡張は 1。通常の起動で `ext HRA_Y8960` が
+  成功し、7FE1h は起動時に 80h（ミュート）、A5h = 02h の後に 82h。OPM のタイマーの周期は (88) の表の「新しい exe」と同じ
+- **兄弟の試験への影響**: (88) の「OPM のタイマー」（速さが 2 倍、14h の b0/b1 で起動）と、C-BIOS 0.36 で録音の位相が変わりうること。録音を前の
+  結果とバイト単位で比べる試験は、比べる元を取り直す必要がある
+- **枝の片づけ**: #2395 の枝 `y8960-v0923`（`fff1e4291`）を、作業ツリー `derived/pr1226`・手元・origin から消した。先頭のコミットは
+  upstream の `master` に含まれる（**確認済み**: `git merge-base --is-ancestor`）。PR #2396 の枝 `opll-patches` と `derived/oo` は残した
+
 ### 2026-12-27 (88) — 上流の `c98eb4d1d` までを取り込んだ。#2395 が入り、Y8960 のコードの差が無くなった
 
 ユーザーの言葉（言葉どおり）:「ok、マージしてビルドと試験まで進めて」
