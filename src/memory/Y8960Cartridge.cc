@@ -871,10 +871,8 @@ void Y8960Cartridge::Pcm::serialize(Archive& ar, unsigned version)
 	             "buffered", buffered,
 	             "control",  control);
 	if (ar.versionAtLeast(version, 2)) {
-		ar.serialize("counter", counter);
-	}
-	if (ar.versionAtLeast(version, 3)) {
-		ar.serialize("held", held);
+		ar.serialize("held",    held,
+		             "counter", counter);
 	}
 }
 

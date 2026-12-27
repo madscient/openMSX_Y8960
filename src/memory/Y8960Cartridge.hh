@@ -270,7 +270,7 @@ private:
 	bool romFunction = false;
 };
 SERIALIZE_CLASS_VERSION(Y8960Cartridge, 2);
-SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 3);
+SERIALIZE_CLASS_VERSION(Y8960Cartridge::Pcm, 2);
 
 } // namespace openmsx
 
