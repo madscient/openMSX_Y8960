@@ -35,7 +35,8 @@ unofficial fork である。ここには upstream に存在しない、このフ
 | ライセンス | GPL-2.0-only（upstream と同じ） |
 
 upstream のファイルで変更しているのは、ルートの `README` と `.gitattributes`
-（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）だけ。コードとビルド定義は upstream と同じ。
+（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）、上流より先に持つ `src/memory/Y8960Cartridge.cc`
+（リズム音の定位の対応表）。ほかのコードとビルド定義は upstream と同じ。
 一覧は `upstream-touched.txt`。
 
 ### 追従はマージで行う
@@ -109,8 +110,9 @@ upstream の `RELEASE_xx_x` は annotated タグで、ローカルに在ると `
 フォーク独自の実装（音源ごとのデバイスと ROM 種別 `Y8960`）は、upstream を取り込んだ
 マージ `ff829bc46` の 1 番目の親 `5b23a057b` までの `main` にある。外から見える違い:
 
-- OPLL のバンク 1〜3（OPLL-X・OPLL-P・VRC7）の音色表は Nuked-OPLL のもの。ハードウェアの音色の
-  出典は plgDavid の表（`y8960/hardware-notes.md` §6.2）なので、ハードウェアとは違う音になる
+- OPLL の内蔵音色は、カートリッジの音色 ROM（`y8960_opll_voices.bin`、576 バイト）を `systemroms` に置くと
+  ハードウェアと同じになる。無ければ警告を出して Nuked-OPLL の表で鳴る。ハードウェアの音色の出典は
+  plgDavid の表（`y8960/hardware-notes.md` §6.2）なので、そのときはハードウェアと違う音になる
 - 出力の切り替え（設定 `y8960-mixer_output`）が無い。本体の音は消さずに混ぜる
 - デバイスは `Y8960Cartridge` の 1 つで、デバッガブルとプローブの名前が違う。試験が使う名前の
   対応は `y8960/tests/y8960-pr/runall.sh` の冒頭の置き換えにある
