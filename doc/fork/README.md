@@ -35,8 +35,7 @@ unofficial fork である。ここには upstream に存在しない、このフ
 | ライセンス | GPL-2.0-only（upstream と同じ） |
 
 upstream のファイルで変更しているのは、ルートの `README` と `.gitattributes`
-（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）、上流より先に持つ `src/memory/Y8960Cartridge.cc`
-（リズム音の定位の対応表）。ほかのコードとビルド定義は upstream と同じ。
+（本ディレクトリと `CLAUDE.md` をソースアーカイブから外す）だけ。コードとビルド定義は upstream と同じ。
 一覧は `upstream-touched.txt`。
 
 ### 追従はマージで行う
