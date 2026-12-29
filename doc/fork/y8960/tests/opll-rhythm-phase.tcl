@@ -8,8 +8,8 @@
 # 1 つの音だけを鳴らし、その音のチャンネルの録音（Y8960 OPLL_ch<n>_record。カートリッジの
 # 定位の係数を掛ける前）と最終ミックス（record -audioonly）を同時に録る:
 #   mel    ch7 の楽音（チャンネルの録音は ch7）
-#   bd     リズムの BD（ch12）
-#   hh     リズムの HH（ch10）
+#   bd     リズムの BD（ch10）
+#   hh     リズムの HH（ch14）
 # 楽音は最終ミックスとチャンネルの録音が同じ向き、リズム音は逆向きになる。
 # OPLL へはメモリマップド I/O の 7FF4h/7FF5h から書く（C-BIOS_MSX2+ の 7Ch/7Dh には本体の
 # MSX-MUSIC がいる）。書き込みは 0.5ms ごとに 1 つ。
@@ -80,9 +80,9 @@ step r 0x17 0x50 ; step r 0x27 0x05
 step r 0x18 0xC0 ; step r 0x28 0x01
 step r 0x36 0x04 ; step r 0x37 0x44 ; step r 0x38 0x44
 step r 0x0E 0x20 ; step then_wait 1.5
-step capture bd 12 {0x0E 0x30}
+step capture bd 10 {0x0E 0x30}
 step r 0x0E 0x20 ; step then_wait 0.5
-step capture hh 10 {0x0E 0x21}
+step capture hh 14 {0x0E 0x21}
 step r 0x0E 0x20 ; step then_wait 0.1
 
 # 'r' は待ち行列に積むだけなので、続けて次を呼ぶ

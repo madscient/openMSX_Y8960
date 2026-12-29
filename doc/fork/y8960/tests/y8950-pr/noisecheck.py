@@ -1,4 +1,4 @@
-"""gen_noise.py の音列をチャンネルごとに録ったものから、HH（ch13）と SD（ch11）の雑音のビットを読み取り、雑音の発生器の模型と照合する。
+"""gen_noise.py の音列をチャンネルごとに録ったものから、HH（ch14）と SD（ch11）の雑音のビットを読み取り、雑音の発生器の模型と照合する。
     py noisecheck.py <dir> <rtl|nuked>
 
 模型（1 サンプルに 18 歩）
@@ -25,7 +25,7 @@ def load(p):
 
 
 def extract(d):
-    hh, sd = load(d / 'ch13.wav'), load(d / 'ch11.wav')
+    hh, sd = load(d / 'ch14.wav'), load(d / 'ch11.wav')
     on = np.nonzero(hh > 0)[0]
     a, b = on[0] + 10, on[-1] - 200   # 立ち上がりの直後と、リリースの減衰を除く
     h, s = hh[a:b], sd[a:b]

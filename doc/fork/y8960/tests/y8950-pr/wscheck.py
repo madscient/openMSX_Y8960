@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-CH = {'BD': 10, 'SD': 11, 'CY': 12, 'HH': 13, 'TOM': 14}
+CH = {'BD': 10, 'SD': 11, 'TOM': 12, 'CY': 13, 'HH': 14}
 d = Path(sys.argv[1])
 kind = sys.argv[2]
 data = {}
